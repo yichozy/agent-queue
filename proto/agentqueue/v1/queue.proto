@@ -1,0 +1,258 @@
+syntax = "proto3";
+
+package agentqueue.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "agent-queue/gen/agentqueue/v1";
+
+// QueueService is a per-channel, append-only token queue with resumable
+// server-streaming subscriptions.
+//
+// Producers call Publish or PublishBatch with a channel name. Consumers call
+// Subscribe and keep the stream open. Every token gets a monotonically
+// increasing per-channel offset starting at 1. A consumer that loses its
+// connection (network failure, browser refresh, proxy timeout) reconnects with
+// from_offset = last_received_offset + 1, or simply reuses its consumer_id and
+// lets the server resume from the last acknowledged offset. Nothing is lost as
+// long as the resume point is still inside the channel's retention window; when
+// it is not, the stream reports CursorExpired and continues from the earliest
+// retained token.
+service QueueService {
+  // Publish appends a single token to a channel, creating the channel with
+  // server defaults if it does not exist yet. When idempotency_key is set, a
+  // retry with the same key returns the original offset instead of appending a
+  // duplicate token.
+  rpc Publish(PublishRequest) returns (PublishResponse);
+
+  // PublishBatch appends several tokens atomically. It is the efficient choice
+  // for producers that already have buffered output.
+  rpc PublishBatch(PublishBatchRequest) returns (PublishBatchResponse);
+
+  // Subscribe streams tokens from a channel. The first event is always
+  // SubscribeOpened. When the requested resume point has already been trimmed
+  // by retention, the stream reports CursorExpired and continues from the
+  // earliest retained token.
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+
+  // Ack records, for a consumer_id, the highest offset that was processed. The
+  // server keeps max(previous, offset), so retries are safe. This is what makes
+  // consumer_id-based resumption work after a browser refresh where no client
+  // state survived.
+  rpc Ack(AckRequest) returns (AckResponse);
+
+  // CreateChannel creates a channel with an explicit retention policy.
+  rpc CreateChannel(CreateChannelRequest) returns (CreateChannelResponse);
+
+  // DescribeChannel returns offsets and retention configuration for a channel.
+  rpc DescribeChannel(DescribeChannelRequest) returns (DescribeChannelResponse);
+
+  // ListChannels lists all live channels.
+  rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
+
+  // Trim drops all retained tokens with offset < before_offset.
+  rpc Trim(TrimRequest) returns (TrimResponse);
+}
+
+// Token is one unit pushed into a channel. In LLM streaming workloads a token
+// usually carries one model-generated token (a few bytes of UTF-8).
+message Token {
+  // Per-channel sequence number, starting at 1. Offsets are contiguous inside
+  // the retention window: earliest_offset .. latest_offset.
+  uint64 offset = 1;
+  // Producer payload. The queue treats it as opaque bytes; an LLM producer
+  // typically stores UTF-8 token text here.
+  bytes payload = 2;
+  // Optional producer-supplied key (for example "run-123:42"). Re-publishing
+  // the same key on the same channel is deduplicated.
+  string idempotency_key = 3;
+  google.protobuf.Timestamp published_at = 4;
+  map<string, string> metadata = 5;
+}
+
+// TokenInput is the producer-supplied part of a token, without the assigned
+// offset or publish timestamp.
+message TokenInput {
+  bytes payload = 1;
+  string idempotency_key = 2;
+  map<string, string> metadata = 3;
+}
+
+message PublishRequest {
+  // Channel to append to. Created with server defaults if absent.
+  string channel = 1;
+  TokenInput token = 2;
+}
+
+message PublishResponse {
+  // Offset assigned to the published token. For a deduplicated publish this is
+  // the offset of the original token.
+  uint64 offset = 1;
+  // True when idempotency_key matched an earlier token and nothing was
+  // appended.
+  bool duplicate = 2;
+}
+
+message PublishBatchRequest {
+  string channel = 1;
+  // Appended atomically, in order. A batch is limited by the server's
+  // max_batch_tokens setting.
+  repeated TokenInput tokens = 2;
+}
+
+message PublishBatchResponse {
+  // Offsets assigned to the inputs, in request order. Deduplicated inputs map
+  // to the original token's offset.
+  repeated uint64 offsets = 1;
+  // Number of inputs that were deduplicated.
+  uint32 duplicate_count = 2;
+}
+
+message SubscribeRequest {
+  string channel = 1;
+  // Optional explicit resume point, inclusive: the first token delivered has
+  // offset >= from_offset. "Resume after offset N" is therefore N + 1. Must be
+  // >= 1 when set. When this field is absent, consumer_id (if provided) decides
+  // the start.
+  optional uint64 from_offset = 2;
+  // Stable consumer identity. When set, the server tracks this consumer's
+  // acknowledged offset in Ack, so a reconnecting client that sends only
+  // consumer_id resumes automatically. Must match [A-Za-z0-9._:@-]{1,128}.
+  string consumer_id = 3;
+  // Maximum number of tokens per TokenBatch frame. 0 selects the server
+  // default (normally 32).
+  uint32 max_batch = 4;
+}
+
+message SubscribeResponse {
+  oneof event {
+    // Always the first event on a stream.
+    SubscribeOpened opened = 1;
+    // A run of consecutive tokens. Offsets are contiguous across batches.
+    TokenBatch batch = 2;
+    // Sent when the stream has been idle for the configured heartbeat
+    // interval. Clients can use it to detect dead connections and to display
+    // the current lag.
+    Heartbeat heartbeat = 3;
+    // Sent immediately after opened when the requested resume point was
+    // already trimmed by retention. Delivery continues from
+    // earliest_offset.
+    CursorExpired cursor_expired = 4;
+  }
+}
+
+message SubscribeOpened {
+  string channel = 1;
+  string consumer_id = 2;
+  // First offset the server may deliver next. For a healthy resume this equals
+  // the requested resume point. It may differ when the requested point was
+  // trimmed by retention (see truncated / CursorExpired) or was ahead of the
+  // channel (for example after a server restart): clients should trust this
+  // field and reset their local cursor to resume_from - 1 when it differs.
+  uint64 resume_from = 3;
+  // Earliest retained offset, or 0 when the channel has no retained tokens.
+  uint64 earliest_offset = 4;
+  // Latest offset in the channel, or 0 when the channel is empty.
+  uint64 latest_offset = 5;
+  // Consumer's last acknowledged offset, or 0 when unknown.
+  uint64 acked_offset = 6;
+  // True when requested tokens were trimmed and delivery restarted from
+  // earliest_offset.
+  bool truncated = 7;
+  // Effective max tokens per batch for this stream.
+  uint32 max_batch = 8;
+  // Server heartbeat interval in milliseconds. Useful for client-side
+  // dead-connection detection.
+  int64 heartbeat_interval_ms = 9;
+}
+
+message TokenBatch {
+  repeated Token tokens = 1;
+}
+
+message Heartbeat {
+  // Latest channel offset at heartbeat time.
+  uint64 latest_offset = 1;
+  int64 server_time_unix_ms = 2;
+}
+
+message CursorExpired {
+  // Resume point the client asked for.
+  uint64 requested_from = 1;
+  // First offset that is still retained.
+  uint64 earliest_offset = 2;
+  // Number of tokens the client can no longer receive: earliest_offset -
+  // requested_from.
+  uint64 skipped = 3;
+}
+
+message AckRequest {
+  string channel = 1;
+  string consumer_id = 2;
+  // Highest offset the consumer has fully processed. Acknowledgement is
+  // monotonic: the server keeps max(previous, offset).
+  uint64 offset = 3;
+}
+
+message AckResponse {
+  uint64 acked_offset = 1;
+}
+
+// ChannelConfig is the retention policy of a single channel.
+message ChannelConfig {
+  // Maximum number of tokens kept in memory. 0 means unlimited.
+  uint32 max_messages = 1;
+  // Maximum age of a retained token in seconds. 0 means no expiry.
+  int64 ttl_seconds = 2;
+}
+
+message CreateChannelRequest {
+  string channel = 1;
+  // Optional retention policy; server defaults are used when absent.
+  optional ChannelConfig config = 2;
+}
+
+message CreateChannelResponse {
+  ChannelDescription channel = 1;
+}
+
+message DescribeChannelRequest {
+  string channel = 1;
+}
+
+message DescribeChannelResponse {
+  ChannelDescription channel = 1;
+}
+
+message ListChannelsRequest {}
+
+message ListChannelsResponse {
+  repeated ChannelDescription channels = 1;
+}
+
+message ChannelDescription {
+  string channel = 1;
+  // Earliest retained offset, or 0 when empty.
+  uint64 earliest_offset = 2;
+  // Latest assigned offset, or 0 when empty.
+  uint64 latest_offset = 3;
+  // Number of retained tokens (latest_offset - earliest_offset + 1 when the
+  // channel is non-empty and contiguous).
+  uint64 count = 4;
+  google.protobuf.Timestamp created_at = 5;
+  ChannelConfig config = 6;
+  // Number of consumer ids with recorded acknowledgement state.
+  uint32 consumer_count = 7;
+}
+
+message TrimRequest {
+  string channel = 1;
+  // Drops retained tokens with offset < before_offset.
+  uint64 before_offset = 2;
+}
+
+message TrimResponse {
+  // New earliest retained offset, or 0 when the channel is now empty.
+  uint64 earliest_offset = 1;
+  uint32 trimmed = 2;
+}

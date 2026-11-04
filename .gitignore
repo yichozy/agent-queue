@@ -1,0 +1,17 @@
+# build artifacts
+/bin/
+/.tools/
+/.cache/
+
+# test / coverage
+coverage.out
+*.cover.out
+cover.html
+
+# editor / OS
+.DS_Store
+.idea/
+*.swp
+
+# local data (future durable store)
+/data/
