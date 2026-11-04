@@ -155,7 +155,15 @@ preflight_status="$(curl -sS -o /dev/null -w '%{http_code}' -X OPTIONS \
 	-H 'Access-Control-Request-Headers: content-type')"
 [ "$preflight_status" = "204" ] || fail "CORS preflight status = $preflight_status, want 204"
 
-echo "== 8. graceful shutdown"
+echo "== 8. clear channel (drops retained tokens, keeps latest offset)"
+clear_out="$("$BIN/aq" clear --addr "$BASE" --channel "$CHANNEL")" || fail "clear failed"
+echo "$clear_out" | grep -q '^cleared: 2$' || fail "clear cleared != 2: $clear_out"
+echo "$clear_out" | grep -q '^earliest_offset: 0$' || fail "clear earliest_offset != 0: $clear_out"
+echo "$clear_out" | grep -q '^latest_offset: 14$' || fail "clear latest_offset != 14: $clear_out"
+"$BIN/aq" describe --addr "$BASE" --channel "$CHANNEL" | grep -q 'count: 0' || fail "channel not empty after clear"
+publish --text "tok-15" | grep -q '^offset: 15$' || fail "publish after clear did not continue at offset 15"
+
+echo "== 9. graceful shutdown"
 kill -INT "$SERVER_PID" 2>/dev/null || true
 wait "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""

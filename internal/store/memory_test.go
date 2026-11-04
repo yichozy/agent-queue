@@ -1539,3 +1539,117 @@ func isClosed(ch <-chan struct{}) bool {
 		return false
 	}
 }
+
+func TestMemoryClearChannel(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("drops tokens keys and acks but keeps latest offset", func(t *testing.T) {
+		m := NewMemory(MemoryConfig{})
+		defer m.Close()
+
+		if _, err := m.Append(ctx, "ch", []TokenInput{
+			{Payload: []byte("a")},
+			{Payload: []byte("b"), IdempotencyKey: "k2"},
+			{Payload: []byte("c")},
+		}); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		if _, err := m.Ack(ctx, "ch", "consumer-1", 2); err != nil {
+			t.Fatalf("Ack: %v", err)
+		}
+
+		result, err := m.ClearChannel(ctx, "ch")
+		if err != nil {
+			t.Fatalf("ClearChannel: %v", err)
+		}
+		if result.Cleared != 3 || result.LatestOffset != 3 {
+			t.Fatalf("ClearChannel = %+v, want cleared 3 latest 3", result)
+		}
+
+		info, err := m.Info(ctx, "ch")
+		if err != nil {
+			t.Fatalf("Info: %v", err)
+		}
+		if info.EarliestOffset != 0 || info.LatestOffset != 3 || info.Count != 0 || info.ConsumerCount != 0 {
+			t.Fatalf("Info = %+v, want empty with latest 3", info)
+		}
+		if tokens, err := m.Read(ctx, "ch", 1, 10); err != nil {
+			t.Fatalf("Read: %v", err)
+		} else if len(tokens) != 0 {
+			t.Fatalf("Read after clear = %d tokens, want 0", len(tokens))
+		}
+		if _, ok, err := m.AckedOffset(ctx, "ch", "consumer-1"); err != nil {
+			t.Fatalf("AckedOffset: %v", err)
+		} else if ok {
+			t.Fatal("AckedOffset survived ClearChannel")
+		}
+
+		// Idempotency keys are forgotten: the same key appends a new token.
+		results, err := m.Append(ctx, "ch", []TokenInput{{Payload: []byte("b-again"), IdempotencyKey: "k2"}})
+		if err != nil {
+			t.Fatalf("Append after clear: %v", err)
+		}
+		if results[0].Offset != 4 || results[0].Duplicate {
+			t.Fatalf("Append after clear = %+v, want offset 4 duplicate false", results[0])
+		}
+
+		// Clearing again drops the new token; clearing an empty channel is a no-op.
+		if result, err = m.ClearChannel(ctx, "ch"); err != nil || result.Cleared != 1 || result.LatestOffset != 4 {
+			t.Fatalf("second ClearChannel = %+v, %v", result, err)
+		}
+		if result, err = m.ClearChannel(ctx, "ch"); err != nil || result.Cleared != 0 || result.LatestOffset != 4 {
+			t.Fatalf("third ClearChannel = %+v, %v", result, err)
+		}
+	})
+
+	t.Run("expired tokens are flushed but not counted", func(t *testing.T) {
+		now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		m := NewMemory(MemoryConfig{
+			DefaultChannelConfig: ChannelConfig{TTL: time.Minute},
+			SweepInterval:        -1, // deterministic: expiry only via lazy purge
+			Clock:                func() time.Time { return now },
+		})
+		defer m.Close()
+
+		if _, err := m.Append(ctx, "ch", []TokenInput{
+			{Payload: []byte("a")},
+			{Payload: []byte("b")},
+			{Payload: []byte("c")},
+		}); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		now = now.Add(2 * time.Minute)
+		result, err := m.ClearChannel(ctx, "ch")
+		if err != nil {
+			t.Fatalf("ClearChannel: %v", err)
+		}
+		if result.Cleared != 0 || result.LatestOffset != 3 {
+			t.Fatalf("ClearChannel = %+v, want cleared 0 latest 3", result)
+		}
+	})
+
+	t.Run("validation and unknown channels", func(t *testing.T) {
+		m := NewMemory(MemoryConfig{})
+		defer m.Close()
+
+		if _, err := m.ClearChannel(ctx, "never-created"); !errors.Is(err, ErrChannelNotFound) {
+			t.Fatalf("ClearChannel unknown = %v, want ErrChannelNotFound", err)
+		}
+		if _, err := m.ClearChannel(ctx, "bad channel"); !errors.Is(err, ErrInvalidArgument) {
+			t.Fatalf("ClearChannel invalid name = %v, want ErrInvalidArgument", err)
+		}
+	})
+
+	t.Run("closed store", func(t *testing.T) {
+		m := NewMemory(MemoryConfig{})
+		if _, err := m.Append(ctx, "ch", []TokenInput{{Payload: []byte("a")}}); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		if err := m.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if _, err := m.ClearChannel(ctx, "ch"); !errors.Is(err, ErrClosed) {
+			t.Fatalf("ClearChannel after Close = %v, want ErrClosed", err)
+		}
+	})
+}

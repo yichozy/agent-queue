@@ -114,6 +114,7 @@ proto 定义：[`proto/agentqueue/v1/queue.proto`](proto/agentqueue/v1/queue.pro
 | `DescribeChannel` | unary | 查询 earliest/latest/count/config |
 | `ListChannels` | unary | 列出所有 channel |
 | `Trim` | unary | 手动丢弃 offset `< before_offset` 的 token |
+| `ClearChannel` | unary | 清空 channel 全部保留 token（同时清空幂等键和 ACK 状态；保留 channel 配置与 latest offset） |
 
 Connect procedure 路径：`/agentqueue.v1.QueueService/<Method>`，同时支持 Connect、gRPC、gRPC-Web 三种协议。
 
@@ -158,6 +159,7 @@ offset 规则：
 - `CreateChannel` 可为单个 channel 指定 `max_messages`（0=不限）和 `ttl_seconds`（0=不过期）；
 - 追加时按条数裁剪、后台按 TTL 清理，`Trim` 可手动裁剪；
 - 消费者断线过久导致续传点被裁剪：`truncated` + `CursorExpired`，客户端据此决定「跳过并继续」还是「重新拉全量」。
+- `ClearChannel` 可一次清空 channel 的全部保留 token（用于重置/回收场景）：同时清空幂等键与 consumer ACK 状态，但**保留 channel 配置和 latest offset**，下一次发布从 `latest_offset+1` 继续；旧的 `from_offset` 续传点会被报告为 `truncated` + `CursorExpired`。只想按 offset 部分清理时用 `Trim`。
 
 ### 心跳与死连接
 
@@ -268,6 +270,7 @@ aq describe  --channel c
 aq list
 aq create    --channel c --max-messages 5000 --ttl 30m
 aq trim      --channel c --before 100
+aq clear     --channel c                      # 清空 channel 全部保留 token（latest offset 不变）
 aq ping      --addr http://127.0.0.1:9090   # 健康检查（容器 healthcheck 也用它）
 ```
 

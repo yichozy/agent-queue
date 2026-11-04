@@ -1,7 +1,7 @@
 // Command aq is a small command-line client for the agent-queue server.
 //
-// It provides publish, subscribe, ack, describe, list, create, trim and ping
-// subcommands. Run "aq --help" or "aq <command> --help" for details.
+// It provides publish, subscribe, ack, describe, list, create, trim, clear and
+// ping subcommands. Run "aq --help" or "aq <command> --help" for details.
 package main
 
 import (
@@ -71,6 +71,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdCreate(commandArgs, *addr, stdout, stderr)
 	case "trim":
 		return cmdTrim(commandArgs, *addr, stdout, stderr)
+	case "clear":
+		return cmdClear(commandArgs, *addr, stdout, stderr)
 	case "ping":
 		return cmdPing(commandArgs, *addr, stdout, stderr)
 	case "help":
@@ -97,6 +99,7 @@ Commands:
   list        List channels
   create      Create a channel with optional retention limits
   trim        Drop retained tokens below an offset
+  clear       Drop all retained tokens in a channel
   ping        Check the server health endpoint (/healthz)
 
 Global flags:
@@ -607,6 +610,43 @@ Flags:
 	}
 	fmt.Fprintf(stdout, "earliest_offset: %d\n", resp.GetEarliestOffset())
 	fmt.Fprintf(stdout, "trimmed: %d\n", resp.GetTrimmed())
+	return 0
+}
+
+// --- clear ----------------------------------------------------------------
+
+func cmdClear(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq clear", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq clear --channel NAME [--addr URL]
+
+Drops every retained token in the channel, including its idempotency keys and
+consumer acknowledgement state. The channel and its latest offset are kept, so
+the next published token continues from latest_offset + 1.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	if *channel == "" {
+		return usageError(fs, "clear: --channel is required")
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).ClearChannel(ctx, &v1.ClearChannelRequest{Channel: *channel})
+	if err != nil {
+		return fail(stderr, "clear: %v", err)
+	}
+	fmt.Fprintf(stdout, "cleared: %d\n", resp.GetCleared())
+	fmt.Fprintf(stdout, "earliest_offset: %d\n", resp.GetEarliestOffset())
+	fmt.Fprintf(stdout, "latest_offset: %d\n", resp.GetLatestOffset())
 	return 0
 }
 

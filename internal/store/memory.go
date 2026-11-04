@@ -624,6 +624,30 @@ func (m *Memory) Trim(ctx context.Context, name string, beforeOffset uint64) (ui
 	return earliest, removed, nil
 }
 
+// ClearChannel implements Store.
+func (m *Memory) ClearChannel(ctx context.Context, name string) (ClearResult, error) {
+	if err := m.gate(ctx); err != nil {
+		return ClearResult{}, err
+	}
+	if err := ValidateChannelName(name); err != nil {
+		return ClearResult{}, err
+	}
+	ch, err := m.existingChannel(name)
+	if err != nil {
+		return ClearResult{}, err
+	}
+
+	now := m.clock()
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+
+	// Flush expired tokens first: they are already logically gone and must
+	// not inflate the reported count.
+	ch.purgeExpiredLocked(now)
+	cleared := ch.clearLocked()
+	return ClearResult{Cleared: cleared, LatestOffset: ch.latest}, nil
+}
+
 // Close implements Store. It stops the background sweeper and idempotently
 // marks the store closed; afterwards every method returns ErrClosed.
 //
@@ -835,6 +859,22 @@ func (c *channel) dropFrontLocked(n int) {
 		return
 	}
 	c.compactLocked()
+}
+
+// clearLocked drops every retained token and all idempotency and
+// acknowledgement state while preserving the channel configuration and its
+// latest offset. It returns the number of dropped tokens.
+func (c *channel) clearLocked() int {
+	cleared := c.countLocked()
+	c.dropFrontLocked(cleared)
+	// dropFrontLocked only forgets keys that belong to dropped tokens. Reset
+	// both indexes wholesale so stale cap-evicted entries cannot resurrect an
+	// old offset after a clear.
+	c.keys = make(map[string]*idempotencyEntry)
+	c.keyOrder.Init()
+	c.acked = make(map[string]*ackEntry)
+	c.ackOrder.Init()
+	return cleared
 }
 
 // compactLocked moves the live window back to the start of the backing array

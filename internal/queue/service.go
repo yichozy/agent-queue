@@ -284,6 +284,25 @@ func (s *Service) Trim(ctx context.Context, req *v1.TrimRequest) (*v1.TrimRespon
 	}, nil
 }
 
+// ClearChannel drops every retained token in a channel while keeping the
+// channel itself (configuration and latest offset). Idempotency keys and
+// consumer acknowledgement state are cleared as well.
+func (s *Service) ClearChannel(ctx context.Context, req *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error) {
+	channel := req.GetChannel()
+	if err := store.ValidateChannelName(channel); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	result, err := s.store.ClearChannel(ctx, channel)
+	if err != nil {
+		return nil, s.mapStoreError("ClearChannel", err)
+	}
+	return &v1.ClearChannelResponse{
+		Cleared:        uint32(result.Cleared),
+		EarliestOffset: 0,
+		LatestOffset:   result.LatestOffset,
+	}, nil
+}
+
 // validateTokenInput enforces the token size limits shared by Publish and
 // PublishBatch. label identifies the token in error messages.
 func (s *Service) validateTokenInput(label string, token *v1.TokenInput) error {

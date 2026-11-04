@@ -52,6 +52,13 @@ service QueueService {
 
   // Trim drops all retained tokens with offset < before_offset.
   rpc Trim(TrimRequest) returns (TrimResponse);
+
+  // ClearChannel drops every token currently retained in a channel, together
+  // with its idempotency keys and consumer acknowledgement state. The channel
+  // itself is kept (configuration and latest offset), so the next published
+  // token continues from latest_offset + 1. Use Trim for partial removal by
+  // offset.
+  rpc ClearChannel(ClearChannelRequest) returns (ClearChannelResponse);
 }
 
 // Token is one unit pushed into a channel. In LLM streaming workloads a token
@@ -258,4 +265,19 @@ message TrimResponse {
   // New earliest retained offset, or 0 when the channel is now empty.
   uint64 earliest_offset = 1;
   uint32 trimmed = 2;
+}
+
+message ClearChannelRequest {
+  string channel = 1;
+}
+
+message ClearChannelResponse {
+  // Number of retained tokens that were dropped. Tokens already expired by
+  // TTL are flushed first and are not counted.
+  uint32 cleared = 1;
+  // Always 0: the channel retains no token after a successful clear.
+  uint64 earliest_offset = 2;
+  // Highest offset ever assigned. It is preserved so offsets keep increasing
+  // and stale resume cursors can be detected.
+  uint64 latest_offset = 3;
 }

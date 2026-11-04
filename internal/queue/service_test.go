@@ -630,3 +630,61 @@ func TestStoreClosedMapsToUnavailable(t *testing.T) {
 
 	requireCode(t, subscribeError(t, env.client, &v1.SubscribeRequest{Channel: "closed"}), connect.CodeUnavailable)
 }
+
+func TestClearChannel(t *testing.T) {
+	env := newEnv(t, queue.Config{})
+	for i := 0; i < 4; i++ {
+		publish(t, env.client, "clearable", string(rune('a'+i)))
+	}
+	if _, err := env.client.Ack(unaryCtx(t), &v1.AckRequest{
+		Channel:    "clearable",
+		ConsumerId: "consumer-1",
+		Offset:     3,
+	}); err != nil {
+		t.Fatalf("Ack: %v", err)
+	}
+
+	res, err := env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "clearable"})
+	if err != nil {
+		t.Fatalf("ClearChannel: %v", err)
+	}
+	if res.GetCleared() != 4 || res.GetEarliestOffset() != 0 || res.GetLatestOffset() != 4 {
+		t.Fatalf("ClearChannel = %+v, want cleared 4 earliest 0 latest 4", res)
+	}
+
+	desc := describe(t, env.client, "clearable")
+	if desc.GetEarliestOffset() != 0 || desc.GetLatestOffset() != 4 || desc.GetCount() != 0 || desc.GetConsumerCount() != 0 {
+		t.Fatalf("description after clear = %+v, want empty with latest 4", desc)
+	}
+
+	// The next publish continues from latest+1.
+	next := publish(t, env.client, "clearable", "after")
+	if next.GetOffset() != 5 {
+		t.Fatalf("publish after clear offset = %d, want 5", next.GetOffset())
+	}
+
+	// Acknowledgement state was cleared: a new consumer-only subscription
+	// starts from the channel's next offset instead of a stale ack.
+	stream, err := env.client.Subscribe(unaryCtx(t), &v1.SubscribeRequest{
+		Channel:    "clearable",
+		ConsumerId: "consumer-1",
+	})
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	defer stream.Close()
+	opened, err := stream.Receive()
+	if err != nil {
+		t.Fatalf("Receive opened: %v", err)
+	}
+	if info := opened.GetOpened(); info == nil || info.GetAckedOffset() != 0 || info.GetResumeFrom() != 5 {
+		t.Fatalf("opened after clear = %+v, want acked 0 resume_from 5", opened.GetOpened())
+	}
+
+	// Clearing a channel that never existed is NotFound; invalid names are
+	// rejected before hitting the store.
+	_, err = env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "never-created"})
+	requireCode(t, err, connect.CodeNotFound)
+	_, err = env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "bad channel"})
+	requireCode(t, err, connect.CodeInvalidArgument)
+}

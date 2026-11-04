@@ -630,3 +630,64 @@ func TestResumableSubscriberAutoReconnect(t *testing.T) {
 	assertOffsets(t, received, 1)
 	assertPayloads(t, received, []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"})
 }
+
+// TestClearChannelOverTheWire verifies the full-stack ClearChannel semantics:
+// retained history and acknowledgement state disappear, while the channel and
+// its offset counter survive so the next token continues with latest+1.
+func TestClearChannelOverTheWire(t *testing.T) {
+	ts := newTestServer(t)
+	for i := 1; i <= 4; i++ {
+		ts.publish("run-clear", fmt.Sprintf("t%d", i))
+	}
+	if _, err := ts.client.Ack(context.Background(), &v1.AckRequest{
+		Channel:    "run-clear",
+		ConsumerId: "consumer-1",
+		Offset:     3,
+	}); err != nil {
+		t.Fatalf("ack: %v", err)
+	}
+
+	cleared, err := ts.client.ClearChannel(context.Background(), &v1.ClearChannelRequest{Channel: "run-clear"})
+	if err != nil {
+		t.Fatalf("clear channel: %v", err)
+	}
+	if cleared.GetCleared() != 4 || cleared.GetEarliestOffset() != 0 || cleared.GetLatestOffset() != 4 {
+		t.Fatalf("clear response = %+v, want cleared 4 earliest 0 latest 4", cleared)
+	}
+
+	// A stale from_offset against the emptied channel reports the gap
+	// explicitly instead of silently jumping forward.
+	oldFrom := uint64(2)
+	stale := ts.subscribe(&v1.SubscribeRequest{Channel: "run-clear", FromOffset: &oldFrom})
+	defer stale.Close()
+	staleOpened := expectOpened(t, stale)
+	if !staleOpened.GetTruncated() || staleOpened.GetEarliestOffset() != 0 ||
+		staleOpened.GetResumeFrom() != 5 || staleOpened.GetLatestOffset() != 4 {
+		t.Fatalf("stale opened = %+v, want truncated resume_from 5 earliest 0 latest 4", staleOpened)
+	}
+	expired := nextEvent(t, stale).GetCursorExpired()
+	if expired == nil || expired.GetRequestedFrom() != 2 || expired.GetEarliestOffset() != 0 || expired.GetSkipped() != 3 {
+		t.Fatalf("cursor expired = %+v, want requested 2 earliest 0 skipped 3", expired)
+	}
+
+	// Consumer-based resume state was cleared as well, and new tokens continue
+	// from the preserved latest offset.
+	resumed := ts.subscribe(&v1.SubscribeRequest{Channel: "run-clear", ConsumerId: "consumer-1"})
+	defer resumed.Close()
+	opened := expectOpened(t, resumed)
+	if opened.GetAckedOffset() != 0 || opened.GetResumeFrom() != 5 {
+		t.Fatalf("opened after clear = %+v, want acked 0 resume_from 5", opened)
+	}
+	ts.publish("run-clear", "t5")
+	tokens := collectPayloads(t, resumed, 1)
+	assertOffsets(t, tokens, 5)
+	assertPayloads(t, tokens, []string{"t5"})
+
+	desc, err := ts.client.DescribeChannel(context.Background(), &v1.DescribeChannelRequest{Channel: "run-clear"})
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+	if desc.GetChannel().GetEarliestOffset() != 5 || desc.GetChannel().GetLatestOffset() != 5 || desc.GetChannel().GetCount() != 1 {
+		t.Fatalf("description = %+v, want [5..5] count 1", desc.GetChannel())
+	}
+}

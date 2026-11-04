@@ -41,6 +41,8 @@ const (
 	QueueServiceListChannelsProcedure = "/agentqueue.v1.QueueService/ListChannels"
 	// QueueServiceTrimProcedure is the procedure name of the QueueService's Trim RPC.
 	QueueServiceTrimProcedure = "/agentqueue.v1.QueueService/Trim"
+	// QueueServiceClearChannelProcedure is the procedure name of the QueueService's ClearChannel RPC.
+	QueueServiceClearChannelProcedure = "/agentqueue.v1.QueueService/ClearChannel"
 )
 
 var (
@@ -100,6 +102,13 @@ var (
 			Procedure:  QueueServiceTrimProcedure,
 		}
 	})
+	queueServiceClearChannelSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_agentqueue_v1_queue_proto.Services().ByName("QueueService").Methods().ByName("ClearChannel"),
+			Procedure:  QueueServiceClearChannelProcedure,
+		}
+	})
 )
 
 // QueueServiceClient is a client for the agentqueue.v1.QueueService service.
@@ -130,6 +139,12 @@ type QueueServiceClient interface {
 	ListChannels(context.Context, *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error)
 	// Trim drops all retained tokens with offset < before_offset.
 	Trim(context.Context, *v1.TrimRequest) (*v1.TrimResponse, error)
+	// ClearChannel drops every token currently retained in a channel, together
+	// with its idempotency keys and consumer acknowledgement state. The channel
+	// itself is kept (configuration and latest offset), so the next published
+	// token continues from latest_offset + 1. Use Trim for partial removal by
+	// offset.
+	ClearChannel(context.Context, *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error)
 }
 
 // NewQueueServiceClient constructs a client for the agentqueue.v1.QueueService service. Multiple
@@ -186,6 +201,12 @@ type QueueServiceHandler interface {
 	ListChannels(context.Context, *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error)
 	// Trim drops all retained tokens with offset < before_offset.
 	Trim(context.Context, *v1.TrimRequest) (*v1.TrimResponse, error)
+	// ClearChannel drops every token currently retained in a channel, together
+	// with its idempotency keys and consumer acknowledgement state. The channel
+	// itself is kept (configuration and latest offset), so the next published
+	// token continues from latest_offset + 1. Use Trim for partial removal by
+	// offset.
+	ClearChannel(context.Context, *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error)
 }
 
 // RegisterQueueServiceHandler registers svc as the agentqueue.v1.QueueService implementation on
@@ -201,6 +222,7 @@ func RegisterQueueServiceHandler(server *connect.Server, svc QueueServiceHandler
 		connect.Method{Spec: queueServiceDescribeChannelSpec(), Handler: adapter.describeChannel},
 		connect.Method{Spec: queueServiceListChannelsSpec(), Handler: adapter.listChannels},
 		connect.Method{Spec: queueServiceTrimSpec(), Handler: adapter.trim},
+		connect.Method{Spec: queueServiceClearChannelSpec(), Handler: adapter.clearChannel},
 	)
 }
 
@@ -252,6 +274,10 @@ func (UnimplementedQueueServiceHandler) ListChannels(context.Context, *v1.ListCh
 
 func (UnimplementedQueueServiceHandler) Trim(context.Context, *v1.TrimRequest) (*v1.TrimResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "agentqueue.v1.QueueService.Trim is not implemented")
+}
+
+func (UnimplementedQueueServiceHandler) ClearChannel(context.Context, *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "agentqueue.v1.QueueService.ClearChannel is not implemented")
 }
 
 type queueServiceClient struct {
@@ -317,6 +343,14 @@ func (c *queueServiceClient) ListChannels(ctx context.Context, req *v1.ListChann
 func (c *queueServiceClient) Trim(ctx context.Context, req *v1.TrimRequest) (*v1.TrimResponse, error) {
 	var res v1.TrimResponse
 	if err := c.client.CallUnary(ctx, queueServiceTrimSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *queueServiceClient) ClearChannel(ctx context.Context, req *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error) {
+	var res v1.ClearChannelResponse
+	if err := c.client.CallUnary(ctx, queueServiceClearChannelSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -410,6 +444,18 @@ func (h queueServiceHandler) trim(ctx context.Context, _ connect.Spec, stream co
 		return err
 	}
 	res, err := h.svc.Trim(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h queueServiceHandler) clearChannel(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ClearChannelRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ClearChannel(ctx, &req)
 	if err != nil {
 		return err
 	}

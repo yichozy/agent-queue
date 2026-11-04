@@ -103,6 +103,15 @@ type ChannelInfo struct {
 	ConsumerCount  int
 }
 
+// ClearResult describes the outcome of ClearChannel.
+type ClearResult struct {
+	// Cleared is the number of retained tokens that were dropped.
+	Cleared int
+	// LatestOffset is the channel's highest assigned offset. It never
+	// decreases, so the next appended token gets LatestOffset + 1.
+	LatestOffset uint64
+}
+
 // AppendResult describes the outcome of one input passed to Append.
 type AppendResult struct {
 	// Offset is the offset assigned to the input, or the original token's
@@ -180,6 +189,17 @@ type Store interface {
 	// the new earliest retained offset (0 when the channel is now empty) plus
 	// the number of removed tokens. Trimming does not change LatestOffset.
 	Trim(ctx context.Context, channel string, beforeOffset uint64) (earliest uint64, removed int, err error)
+
+	// ClearChannel drops every token currently retained in channel, together
+	// with their idempotency keys and all consumer acknowledgement state. The
+	// channel's configuration and LatestOffset are preserved, so the next
+	// appended token continues from LatestOffset + 1.
+	//
+	// Tokens that are already logically expired by TTL are flushed first and
+	// are not included in ClearResult.Cleared. ClearChannel returns
+	// ErrChannelNotFound for an unknown channel and is idempotent on an empty
+	// channel (Cleared == 0).
+	ClearChannel(ctx context.Context, channel string) (ClearResult, error)
 
 	// Close releases resources and makes further operations return ErrClosed.
 	// It is safe to call Close more than once.
