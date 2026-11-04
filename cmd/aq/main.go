@@ -1,0 +1,635 @@
+// Command aq is a small command-line client for the agent-queue server.
+//
+// It provides publish, subscribe, ack, describe, list, create, and trim
+// subcommands. Run "aq --help" or "aq <command> --help" for details.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "agent-queue/gen/agentqueue/v1"
+	"agent-queue/gen/agentqueue/v1/v1connect"
+	"agent-queue/internal/client"
+)
+
+// defaultAddr is the queue server address used when --addr is not given.
+const defaultAddr = "http://127.0.0.1:9090"
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// run dispatches args to a subcommand and returns the process exit code: 0 on
+// success, 1 on a runtime error, 2 on a usage error.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	root := newFlagSet("aq", stderr)
+	addr := root.String("addr", defaultAddr, "queue server base URL")
+	root.Usage = func() { printRootUsage(root.Output()) }
+
+	if err := root.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	rest := root.Args()
+	if len(rest) == 0 {
+		printRootUsage(stderr)
+		return 2
+	}
+
+	command, commandArgs := rest[0], rest[1:]
+	switch command {
+	case "publish":
+		return cmdPublish(commandArgs, *addr, stdin, stdout, stderr)
+	case "subscribe":
+		return cmdSubscribe(commandArgs, *addr, stdout, stderr)
+	case "ack":
+		return cmdAck(commandArgs, *addr, stdout, stderr)
+	case "describe":
+		return cmdDescribe(commandArgs, *addr, stdout, stderr)
+	case "list":
+		return cmdList(commandArgs, *addr, stdout, stderr)
+	case "create":
+		return cmdCreate(commandArgs, *addr, stdout, stderr)
+	case "trim":
+		return cmdTrim(commandArgs, *addr, stdout, stderr)
+	case "help":
+		printRootUsage(root.Output())
+		return 0
+	default:
+		fmt.Fprintf(stderr, "aq: unknown command %q\n\n", command)
+		printRootUsage(stderr)
+		return 2
+	}
+}
+
+func printRootUsage(w io.Writer) {
+	fmt.Fprint(w, `aq is a command-line client for the agent-queue server.
+
+Usage:
+  aq [--addr URL] <command> [flags]
+
+Commands:
+  publish     Publish a token (--text) or one token per line of stdin
+  subscribe   Stream tokens from a channel, resuming automatically after drops
+  ack         Record a consumer's highest processed offset
+  describe    Show a channel's offsets and retention configuration
+  list        List channels
+  create      Create a channel with optional retention limits
+  trim        Drop retained tokens below an offset
+
+Global flags:
+  --addr URL   queue server base URL (default "http://127.0.0.1:9090")
+
+Run "aq <command> --help" for the flags of a command.
+`)
+}
+
+// --- global helpers ------------------------------------------------------
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+// parseFlags parses args and reports the run() exit code and whether parsing
+// succeeded. --help returns code 0 without running the command.
+func parseFlags(fs *flag.FlagSet, args []string) (code int, ok bool) {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, false
+		}
+		return 2, false
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(fs.Output(), "aq: unexpected argument %q\n\n", fs.Arg(0))
+		fs.Usage()
+		return 2, false
+	}
+	return 0, true
+}
+
+func usageError(fs *flag.FlagSet, format string, args ...any) int {
+	fmt.Fprintf(fs.Output(), "aq: "+format+"\n\n", args...)
+	fs.Usage()
+	return 2
+}
+
+func fail(stderr io.Writer, format string, args ...any) int {
+	fmt.Fprintf(stderr, "aq: "+format+"\n", args...)
+	return 1
+}
+
+// signalContext returns a context canceled by Ctrl-C or SIGTERM.
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+func newServiceClient(addr string) v1connect.QueueServiceClient {
+	return client.Dial(http.DefaultClient, addr)
+}
+
+// metadataFlag collects repeated --metadata KEY=VALUE flags.
+type metadataFlag map[string]string
+
+func (m *metadataFlag) String() string {
+	if m == nil || len(*m) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(*m))
+	for key := range *m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	pairs := make([]string, 0, len(keys))
+	for _, key := range keys {
+		pairs = append(pairs, key+"="+(*m)[key])
+	}
+	return strings.Join(pairs, ",")
+}
+
+func (m *metadataFlag) Set(value string) error {
+	key, val, ok := strings.Cut(value, "=")
+	if !ok || key == "" {
+		return fmt.Errorf("metadata must be KEY=VALUE, got %q", value)
+	}
+	if *m == nil {
+		*m = metadataFlag{}
+	}
+	(*m)[key] = val
+	return nil
+}
+
+func (m metadataFlag) toMap() map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for key, value := range m {
+		out[key] = value
+	}
+	return out
+}
+
+// --- publish -------------------------------------------------------------
+
+func cmdPublish(args []string, rootAddr string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq publish", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	text := fs.String("text", "", "single token payload; when unset, every line of stdin becomes one token")
+	idempotencyKey := fs.String("idempotency-key", "", "deduplicate retries with a stable key (single token only)")
+	var metadata metadataFlag
+	fs.Var(&metadata, "metadata", "token metadata as KEY=VALUE (repeatable)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq publish --channel NAME [--text PAYLOAD] [--idempotency-key KEY]
+             [--metadata KEY=VALUE]... [--addr URL]
+
+Appends tokens to a channel, creating it with server defaults when needed.
+
+With --text exactly one token is published. Without --text, every line read
+from stdin becomes one token (the trailing newline is stripped). The assigned
+offsets are printed as "offset: N" lines; a deduplicated publish also prints
+"duplicate: true".
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	if *channel == "" {
+		return usageError(fs, "publish: --channel is required")
+	}
+
+	tokens, err := collectPublishInputs(fs, *text, *idempotencyKey, metadata.toMap(), stdin)
+	if err != nil {
+		return fail(stderr, "publish: %v", err)
+	}
+	if len(tokens) == 0 {
+		fmt.Fprintln(stderr, "aq publish: no tokens to publish (empty stdin and no --text)")
+		return 0
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	svc := newServiceClient(*addr)
+	for _, token := range tokens {
+		resp, err := svc.Publish(ctx, &v1.PublishRequest{Channel: *channel, Token: token})
+		if err != nil {
+			return fail(stderr, "publish: %v", err)
+		}
+		fmt.Fprintf(stdout, "offset: %d\n", resp.GetOffset())
+		if resp.GetDuplicate() {
+			fmt.Fprintln(stdout, "duplicate: true")
+		}
+	}
+	return 0
+}
+
+// collectPublishInputs turns --text or stdin lines into token inputs.
+func collectPublishInputs(fs *flag.FlagSet, text, idempotencyKey string, metadata map[string]string, stdin io.Reader) ([]*v1.TokenInput, error) {
+	textSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "text" {
+			textSet = true
+		}
+	})
+	if textSet {
+		return []*v1.TokenInput{{
+			Payload:        []byte(text),
+			IdempotencyKey: idempotencyKey,
+			Metadata:       metadata,
+		}}, nil
+	}
+
+	lines, err := readLines(stdin)
+	if err != nil {
+		return nil, err
+	}
+	if len(lines) > 1 && idempotencyKey != "" {
+		return nil, fmt.Errorf("--idempotency-key identifies a single token, but stdin contained %d lines; pass --text instead", len(lines))
+	}
+	tokens := make([]*v1.TokenInput, 0, len(lines))
+	for _, line := range lines {
+		tokens = append(tokens, &v1.TokenInput{
+			Payload:        []byte(line),
+			IdempotencyKey: idempotencyKey,
+			Metadata:       metadata,
+		})
+	}
+	return tokens, nil
+}
+
+func readLines(r io.Reader) ([]string, error) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	var lines []string
+	for scanner.Scan() {
+		lines = append(lines, strings.TrimSuffix(scanner.Text(), "\r"))
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read stdin: %w", err)
+	}
+	return lines, nil
+}
+
+// --- subscribe -----------------------------------------------------------
+
+func cmdSubscribe(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq subscribe", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	consumerID := fs.String("consumer-id", "", "stable consumer id; enables acknowledgement and server-side resume")
+	from := fs.Uint64("from", 0, "inclusive start offset (0 = server decides from ack state or earliest retained)")
+	dropAfter := fs.Int("drop-after", 0, "demo aid: drop the stream after N tokens and reconnect (0 = off)")
+	maxBatch := fs.Uint64("max-batch", 0, "maximum tokens per batch (0 = server default)")
+	quiet := fs.Bool("quiet", false, "suppress per-token output on stdout")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq subscribe --channel NAME [--consumer-id ID] [--from OFFSET]
+               [--drop-after N] [--max-batch N] [--quiet] [--addr URL]
+
+Streams tokens from a channel as "[offset] payload" lines on stdout. Connection
+events (opened, cursor expired, reconnects) are printed on stderr. Runs until
+Ctrl-C.
+
+With --consumer-id the subscriber acknowledges handled batches, so a restarted
+CLI resumes from the server-side acknowledgement state. --drop-after N is a
+demo aid: after N delivered tokens the stream is deliberately dropped and
+reconnected through the normal retry path, demonstrating gap-free resume.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	if *channel == "" {
+		return usageError(fs, "subscribe: --channel is required")
+	}
+	if *dropAfter < 0 {
+		return usageError(fs, "subscribe: --drop-after must not be negative")
+	}
+	if *maxBatch > math.MaxUint32 {
+		return usageError(fs, "subscribe: --max-batch is too large")
+	}
+
+	cfg := client.Config{
+		Channel:           *channel,
+		ConsumerID:        *consumerID,
+		FromOffset:        *from,
+		MaxBatch:          uint32(*maxBatch),
+		SimulateDropAfter: *dropAfter,
+		OnOpened: func(opened *v1.SubscribeOpened) {
+			fmt.Fprintf(stderr,
+				"opened: channel=%s resume_from=%d earliest_offset=%d latest_offset=%d acked_offset=%d truncated=%t\n",
+				opened.GetChannel(), opened.GetResumeFrom(), opened.GetEarliestOffset(),
+				opened.GetLatestOffset(), opened.GetAckedOffset(), opened.GetTruncated())
+		},
+		OnCursorExpired: func(expired *v1.CursorExpired) {
+			fmt.Fprintf(stderr,
+				"cursor_expired: requested_from=%d earliest_offset=%d skipped=%d\n",
+				expired.GetRequestedFrom(), expired.GetEarliestOffset(), expired.GetSkipped())
+		},
+		OnReconnect: func(attempt int, err error, nextOffset uint64) {
+			fmt.Fprintf(stderr, "reconnecting: attempt=%d next_offset=%d error=%v\n", attempt, nextOffset, err)
+		},
+	}
+
+	subscriber := client.NewSubscriber(client.NewAPI(newServiceClient(*addr)), cfg)
+	ctx, stop := signalContext()
+	defer stop()
+
+	fmt.Fprintf(stderr, "subscribing: channel=%s consumer_id=%s from=%d\n", *channel, *consumerID, *from)
+
+	var (
+		tokensSeen int
+		lastOffset uint64
+	)
+	handler := func(_ context.Context, tokens []*v1.Token) error {
+		for _, token := range tokens {
+			tokensSeen++
+			lastOffset = token.GetOffset()
+			if !*quiet {
+				fmt.Fprintf(stdout, "[%d] %s\n", token.GetOffset(), string(token.GetPayload()))
+			}
+		}
+		return nil
+	}
+
+	err := subscriber.Run(ctx, handler)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		fmt.Fprintf(stderr, "stopped: tokens=%d last_offset=%d\n", tokensSeen, lastOffset)
+		return 0
+	}
+	return fail(stderr, "subscribe: %v", err)
+}
+
+// --- ack -----------------------------------------------------------------
+
+func cmdAck(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq ack", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	consumerID := fs.String("consumer-id", "", "consumer id (required)")
+	offset := fs.Uint64("offset", 0, "highest fully processed offset (required, > 0)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq ack --channel NAME --consumer-id ID --offset N [--addr URL]
+
+Records N as the highest fully processed offset for the consumer. The server
+keeps the maximum acknowledged offset, so retries are safe.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	switch {
+	case *channel == "":
+		return usageError(fs, "ack: --channel is required")
+	case *consumerID == "":
+		return usageError(fs, "ack: --consumer-id is required")
+	case *offset == 0:
+		return usageError(fs, "ack: --offset is required and must be greater than 0")
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).Ack(ctx, &v1.AckRequest{
+		Channel:    *channel,
+		ConsumerId: *consumerID,
+		Offset:     *offset,
+	})
+	if err != nil {
+		return fail(stderr, "ack: %v", err)
+	}
+	fmt.Fprintf(stdout, "acked_offset: %d\n", resp.GetAckedOffset())
+	return 0
+}
+
+// --- describe ------------------------------------------------------------
+
+func cmdDescribe(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq describe", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq describe --channel NAME [--addr URL]
+
+Shows a channel's retained offset range, consumer count, and retention policy.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	if *channel == "" {
+		return usageError(fs, "describe: --channel is required")
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).DescribeChannel(ctx, &v1.DescribeChannelRequest{Channel: *channel})
+	if err != nil {
+		return fail(stderr, "describe: %v", err)
+	}
+	printChannel(stdout, resp.GetChannel())
+	return 0
+}
+
+// --- list ----------------------------------------------------------------
+
+func cmdList(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq list", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq list [--addr URL]
+
+Lists every live channel with its offsets, consumer count, and retention.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).ListChannels(ctx, &v1.ListChannelsRequest{})
+	if err != nil {
+		return fail(stderr, "list: %v", err)
+	}
+	channels := resp.GetChannels()
+	if len(channels) == 0 {
+		fmt.Fprintln(stdout, "no channels")
+		return 0
+	}
+
+	table := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(table, "CHANNEL\tEARLIEST\tLATEST\tCOUNT\tCONSUMERS\tMAX_MESSAGES\tTTL")
+	for _, channel := range channels {
+		cfg := channel.GetConfig()
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d\t%s\n",
+			channel.GetChannel(),
+			channel.GetEarliestOffset(),
+			channel.GetLatestOffset(),
+			channel.GetCount(),
+			channel.GetConsumerCount(),
+			cfg.GetMaxMessages(),
+			formatTTL(cfg.GetTtlSeconds()),
+		)
+	}
+	if err := table.Flush(); err != nil {
+		return fail(stderr, "list: %v", err)
+	}
+	return 0
+}
+
+// --- create --------------------------------------------------------------
+
+func cmdCreate(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq create", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	maxMessages := fs.Uint64("max-messages", 0, "maximum retained tokens (0 = server default, unlimited on the server)")
+	ttl := fs.Duration("ttl", 0, "maximum token age, e.g. 30m (0 = server default, no expiry)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq create --channel NAME [--max-messages N] [--ttl DURATION] [--addr URL]
+
+Creates a channel with an explicit retention policy. Omitted limits use the
+server defaults.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	switch {
+	case *channel == "":
+		return usageError(fs, "create: --channel is required")
+	case *ttl < 0:
+		return usageError(fs, "create: --ttl must not be negative")
+	case *ttl > 0 && *ttl < time.Second:
+		return usageError(fs, "create: --ttl must be at least 1s")
+	case *maxMessages > math.MaxUint32:
+		return usageError(fs, "create: --max-messages is too large")
+	}
+
+	req := &v1.CreateChannelRequest{Channel: *channel}
+	if *maxMessages > 0 || *ttl > 0 {
+		req.Config = &v1.ChannelConfig{
+			MaxMessages: uint32(*maxMessages),
+			TtlSeconds:  int64(*ttl / time.Second),
+		}
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).CreateChannel(ctx, req)
+	if err != nil {
+		return fail(stderr, "create: %v", err)
+	}
+	printChannel(stdout, resp.GetChannel())
+	return 0
+}
+
+// --- trim ----------------------------------------------------------------
+
+func cmdTrim(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq trim", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	before := fs.Uint64("before", 0, "drop retained tokens with offset < N (required, > 0)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq trim --channel NAME --before N [--addr URL]
+
+Drops all retained tokens with offset below N and prints the new earliest
+retained offset and the number of removed tokens.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	switch {
+	case *channel == "":
+		return usageError(fs, "trim: --channel is required")
+	case *before == 0:
+		return usageError(fs, "trim: --before is required and must be greater than 0")
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).Trim(ctx, &v1.TrimRequest{Channel: *channel, BeforeOffset: *before})
+	if err != nil {
+		return fail(stderr, "trim: %v", err)
+	}
+	fmt.Fprintf(stdout, "earliest_offset: %d\n", resp.GetEarliestOffset())
+	fmt.Fprintf(stdout, "trimmed: %d\n", resp.GetTrimmed())
+	return 0
+}
+
+// --- shared output -------------------------------------------------------
+
+func printChannel(w io.Writer, channel *v1.ChannelDescription) {
+	cfg := channel.GetConfig()
+	fmt.Fprintf(w, "channel: %s\n", channel.GetChannel())
+	fmt.Fprintf(w, "earliest_offset: %d\n", channel.GetEarliestOffset())
+	fmt.Fprintf(w, "latest_offset: %d\n", channel.GetLatestOffset())
+	fmt.Fprintf(w, "count: %d\n", channel.GetCount())
+	fmt.Fprintf(w, "created_at: %s\n", formatTimestamp(channel.GetCreatedAt()))
+	fmt.Fprintf(w, "consumer_count: %d\n", channel.GetConsumerCount())
+	fmt.Fprintf(w, "max_messages: %d\n", cfg.GetMaxMessages())
+	fmt.Fprintf(w, "ttl: %s\n", formatTTL(cfg.GetTtlSeconds()))
+}
+
+func formatTimestamp(ts *timestamppb.Timestamp) string {
+	if ts == nil {
+		return "unknown"
+	}
+	return ts.AsTime().UTC().Format(time.RFC3339)
+}
+
+func formatTTL(seconds int64) string {
+	if seconds <= 0 {
+		return "none"
+	}
+	return (time.Duration(seconds) * time.Second).String()
+}

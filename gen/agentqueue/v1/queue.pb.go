@@ -601,8 +601,10 @@ type SubscribeOpened struct {
 	LatestOffset uint64 `protobuf:"varint,5,opt,name=latest_offset,json=latestOffset,proto3" json:"latest_offset,omitempty"`
 	// Consumer's last acknowledged offset, or 0 when unknown.
 	AckedOffset uint64 `protobuf:"varint,6,opt,name=acked_offset,json=ackedOffset,proto3" json:"acked_offset,omitempty"`
-	// True when requested tokens were trimmed and delivery restarted from
-	// earliest_offset.
+	// True when requested tokens are no longer available (trimmed by retention)
+	// and delivery restarted from resume_from. This includes the case where the
+	// channel currently retains no tokens at all; a CursorExpired event with
+	// earliest_offset == 0 follows in that case.
 	Truncated bool `protobuf:"varint,7,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// Effective max tokens per batch for this stream.
 	MaxBatch uint32 `protobuf:"varint,8,opt,name=max_batch,json=maxBatch,proto3" json:"max_batch,omitempty"`
@@ -807,10 +809,11 @@ type CursorExpired struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Resume point the client asked for.
 	RequestedFrom uint64 `protobuf:"varint,1,opt,name=requested_from,json=requestedFrom,proto3" json:"requested_from,omitempty"`
-	// First offset that is still retained.
+	// First offset that is still retained, or 0 when the channel currently
+	// retains no tokens at all (all history was trimmed). Delivery resumes at
+	// SubscribeOpened.resume_from.
 	EarliestOffset uint64 `protobuf:"varint,2,opt,name=earliest_offset,json=earliestOffset,proto3" json:"earliest_offset,omitempty"`
-	// Number of tokens the client can no longer receive: earliest_offset -
-	// requested_from.
+	// Number of tokens the client can no longer receive.
 	Skipped       uint64 `protobuf:"varint,3,opt,name=skipped,proto3" json:"skipped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

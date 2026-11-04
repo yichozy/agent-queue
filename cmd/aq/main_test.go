@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+// runCLI invokes run with captured output.
+func runCLI(t *testing.T, args []string, stdin string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = run(args, strings.NewReader(stdin), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestRootHelpListsSubcommands(t *testing.T) {
+	code, stdout, stderr := runCLI(t, []string{"--help"}, "")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	output := stdout + stderr
+	for _, want := range []string{"Usage:", "publish", "subscribe", "ack", "describe", "list", "create", "trim", "--addr"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("help output does not mention %q:\n%s", want, output)
+		}
+	}
+}
+
+func TestSubcommandHelp(t *testing.T) {
+	commands := []string{"publish", "subscribe", "ack", "describe", "list", "create", "trim"}
+	for _, command := range commands {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, []string{command, "--help"}, "")
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0", code)
+			}
+			output := stdout + stderr
+			if !strings.Contains(output, "Usage:") {
+				t.Errorf("no usage text for %s:\n%s", command, output)
+			}
+			if !strings.Contains(output, "aq "+command) {
+				t.Errorf("usage text for %s does not name the command:\n%s", command, output)
+			}
+		})
+	}
+}
+
+func TestGlobalAddrFlagBeforeSubcommand(t *testing.T) {
+	code, _, _ := runCLI(t, []string{"--addr", "http://127.0.0.1:1", "trim", "--help"}, "")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	cases := []struct {
+		name  string
+		args  []string
+		stdin string
+		want  string
+	}{
+		{"no command", nil, "", "Usage:"},
+		{"unknown command", []string{"bogus"}, "", "unknown command"},
+		{"publish missing channel", []string{"publish"}, "", "--channel is required"},
+		{"publish bad metadata", []string{"publish", "--channel", "c", "--metadata", "oops"}, "", "KEY=VALUE"},
+		{"subscribe missing channel", []string{"subscribe"}, "", "--channel is required"},
+		{"subscribe negative drop", []string{"subscribe", "--channel", "c", "--drop-after", "-1"}, "", "must not be negative"},
+		{"ack missing consumer", []string{"ack", "--channel", "c", "--offset", "1"}, "", "--consumer-id is required"},
+		{"ack missing offset", []string{"ack", "--channel", "c", "--consumer-id", "x"}, "", "--offset is required"},
+		{"describe missing channel", []string{"describe"}, "", "--channel is required"},
+		{"create bad ttl", []string{"create", "--channel", "c", "--ttl", "-1s"}, "", "must not be negative"},
+		{"create tiny ttl", []string{"create", "--channel", "c", "--ttl", "1ms"}, "", "at least 1s"},
+		{"trim missing before", []string{"trim", "--channel", "c"}, "", "--before is required"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, tc.args, tc.stdin)
+			if code != 2 {
+				t.Fatalf("exit code = %d, want 2", code)
+			}
+			output := stdout + stderr
+			if !strings.Contains(output, tc.want) {
+				t.Errorf("output does not contain %q:\n%s", tc.want, output)
+			}
+		})
+	}
+}
+
+// Multi-line stdin with a single --idempotency-key must be rejected before any
+// network traffic is attempted.
+func TestPublishRejectsMultiLineWithIdempotencyKey(t *testing.T) {
+	code, _, stderr := runCLI(t, []string{
+		"publish", "--channel", "c", "--idempotency-key", "k",
+	}, "one\ntwo\n")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "single token") {
+		t.Fatalf("stderr does not explain the idempotency-key restriction:\n%s", stderr)
+	}
+}
+
+// Empty stdin without --text publishes nothing and needs no server.
+func TestPublishEmptyStdinIsNoOp(t *testing.T) {
+	code, _, stderr := runCLI(t, []string{"publish", "--channel", "c"}, "")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if !strings.Contains(stderr, "no tokens") {
+		t.Fatalf("stderr does not mention the empty input:\n%s", stderr)
+	}
+}
+
+func TestParseMetadataFlag(t *testing.T) {
+	var metadata metadataFlag
+	if err := metadata.Set("a=1"); err != nil {
+		t.Fatalf("Set(a=1): %v", err)
+	}
+	if err := metadata.Set("b=2=3"); err != nil {
+		t.Fatalf("Set(b=2=3): %v", err)
+	}
+	if got, want := metadata.String(), "a=1,b=2=3"; got != want {
+		t.Fatalf("metadata String() = %q, want %q", got, want)
+	}
+	if got := metadata.toMap()["b"]; got != "2=3" {
+		t.Fatalf("metadata[b] = %q, want %q", got, "2=3")
+	}
+	if err := metadata.Set("missing-equals"); err == nil {
+		t.Fatal("Set(missing-equals) = nil, want an error")
+	}
+}

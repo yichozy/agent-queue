@@ -9,12 +9,15 @@ TOOLS_BIN    := $(CURDIR)/.tools/bin
 BUF ?= buf
 GO  ?= go
 
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -X main.version=$(VERSION)
+
 PROTOC_GEN_GO_VERSION      ?= v1.36.12
 PROTOC_GEN_CONNECT_VERSION ?= v2.0.1
 
 export PATH := $(TOOLS_BIN):$(PATH)
 
-.PHONY: help tools generate build test test-race vet fmt tidy run-server run-cli clean
+.PHONY: help tools generate build test test-race vet fmt tidy run-server run-cli smoke docker clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -35,8 +38,8 @@ generate: tools ## Regenerate Go sources from proto definitions
 
 build: ## Build server and CLI binaries into ./bin
 	mkdir -p $(BIN_DIR)
-	$(GO) build -trimpath -o $(BIN_DIR)/agent-queue ./cmd/agent-queue
-	$(GO) build -trimpath -o $(BIN_DIR)/aq ./cmd/aq
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/agent-queue ./cmd/agent-queue
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/aq ./cmd/aq
 
 test: ## Run all tests
 	$(GO) test ./...
@@ -58,6 +61,12 @@ run-server: ## Run the server locally (default :9090)
 
 run-cli: ## Show CLI usage
 	$(GO) run ./cmd/aq --help
+
+smoke: build ## Run the end-to-end smoke test against real binaries
+	./scripts/smoke.sh
+
+docker: ## Build the container image
+	docker build --build-arg VERSION=$(VERSION) -t agent-queue:$(VERSION) .
 
 clean: ## Remove build and tool artifacts
 	rm -rf $(BIN_DIR)

@@ -156,8 +156,10 @@ message SubscribeOpened {
   uint64 latest_offset = 5;
   // Consumer's last acknowledged offset, or 0 when unknown.
   uint64 acked_offset = 6;
-  // True when requested tokens were trimmed and delivery restarted from
-  // earliest_offset.
+  // True when requested tokens are no longer available (trimmed by retention)
+  // and delivery restarted from resume_from. This includes the case where the
+  // channel currently retains no tokens at all; a CursorExpired event with
+  // earliest_offset == 0 follows in that case.
   bool truncated = 7;
   // Effective max tokens per batch for this stream.
   uint32 max_batch = 8;
@@ -179,10 +181,11 @@ message Heartbeat {
 message CursorExpired {
   // Resume point the client asked for.
   uint64 requested_from = 1;
-  // First offset that is still retained.
+  // First offset that is still retained, or 0 when the channel currently
+  // retains no tokens at all (all history was trimmed). Delivery resumes at
+  // SubscribeOpened.resume_from.
   uint64 earliest_offset = 2;
-  // Number of tokens the client can no longer receive: earliest_offset -
-  // requested_from.
+  // Number of tokens the client can no longer receive.
   uint64 skipped = 3;
 }
 
