@@ -22,9 +22,9 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
+	"agent-queue/client"
 	v1 "agent-queue/gen/agentqueue/v1"
 	v1connect "agent-queue/gen/agentqueue/v1/v1connect"
-	"agent-queue/internal/client"
 	"agent-queue/internal/queue"
 	"agent-queue/internal/store"
 	"agent-queue/internal/transport"

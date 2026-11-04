@@ -189,7 +189,7 @@ for await (const event of client.subscribe({ channel: "run-123", consumerId })) 
 
 ### 使用内置的可续传 Subscriber（推荐）
 
-`internal/client` 提供了带自动重连、指数退避、offset 跟踪、ACK 的消费者封装：
+`client` 包提供了带自动重连、指数退避、offset 跟踪、ACK 的消费者封装：
 
 ```go
 api := client.NewAPI(client.Dial(http.DefaultClient, "http://localhost:9090"))
@@ -209,7 +209,7 @@ err := sub.Run(ctx, func(ctx context.Context, tokens []*v1.Token) error {
 })
 ```
 
-`Run` 内部行为：断流/`io.EOF`/`Unavailable` 等可恢复错误 → 指数退避重连，请求 `from_offset = 最后收到的 offset + 1`；收到 `SubscribeOpened` 时校验并重置游标；支持 `SimulateDropAfter` 做断线演示。`internal/client` 的单元测试即覆盖这些场景。
+`Run` 内部行为：断流/`io.EOF`/`Unavailable` 等可恢复错误 → 指数退避重连，请求 `from_offset = 最后收到的 offset + 1`；收到 `SubscribeOpened` 时校验并重置游标；支持 `SimulateDropAfter` 做断线演示。`client` 包的单元测试即覆盖这些场景。
 
 ### 使用生成的 Connect 客户端
 
@@ -322,7 +322,7 @@ make docker       # 构建容器镜像
 
 - `internal/store`：内存 store 的 offset/保留/幂等/ACK/watch 并发单元测试；
 - `internal/queue`：8 个 RPC 的 handler 测试（含真实 HTTP streaming 的续传/截断/心跳）；
-- `internal/client`：断线重连、offset 续传、ACK、退避的脚本化测试；
+- `client`：断线重连、offset 续传、ACK、退避的脚本化测试；
 - `internal/integration`：整栈 HTTP 集成测试，覆盖「断开 → 重新发布 → 按 offset/按 ACK 续传 → 无丢失无重复」「保留策略截断」「CORS/心跳/幂等」「内置 Subscriber 自动重连 + ACK」等场景；
 - `scripts/smoke.sh`（`make smoke`）：真实二进制 + 真实网络的端到端冒烟。
 
@@ -334,10 +334,10 @@ agent-queue/
 ├── gen/agentqueue/v1/                # 生成的 pb + Connect 代码（已提交）
 ├── cmd/agent-queue/                  # 服务端入口
 ├── cmd/aq/                           # 调试/演示 CLI
+├── client/                           # 带自动重连/续传/ACK 的 Go 消费者库
 ├── internal/
 │   ├── store/                        # Store 接口 + 内存实现（可替换为持久化实现）
 │   ├── queue/                        # QueueService handler（Subscribe 续传核心）
-│   ├── client/                       # 带自动重连/续传/ACK 的 Go 消费者
 │   ├── config/                       # flag + env 配置
 │   ├── transport/                    # HTTP 组装：CORS / 日志 / panic recovery / 健康检查
 │   └── integration/                  # 整栈集成测试

@@ -23,9 +23,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"agent-queue/client"
 	v1 "agent-queue/gen/agentqueue/v1"
 	"agent-queue/gen/agentqueue/v1/v1connect"
-	"agent-queue/internal/client"
 )
 
 // defaultAddr is the queue server address used when --addr is not given.
