@@ -648,6 +648,54 @@ func (m *Memory) ClearChannel(ctx context.Context, name string) (ClearResult, er
 	return ClearResult{Cleared: cleared, LatestOffset: ch.latest}, nil
 }
 
+// ResetChannel implements Store.
+func (m *Memory) ResetChannel(ctx context.Context, name string, cfg *ChannelConfig) (ChannelInfo, error) {
+	if err := m.gate(ctx); err != nil {
+		return ChannelInfo{}, err
+	}
+	if err := ValidateChannelName(name); err != nil {
+		return ChannelInfo{}, err
+	}
+	if cfg != nil {
+		if err := validateChannelConfig(*cfg); err != nil {
+			return ChannelInfo{}, err
+		}
+	}
+
+	ch, err := m.existingChannel(name)
+	if err != nil {
+		return ChannelInfo{}, err
+	}
+
+	// A reset may introduce a TTL. Registry work happens before taking the
+	// channel lock so the registry -> channel lock order stays consistent.
+	if cfg != nil && cfg.TTL > 0 {
+		m.mu.Lock()
+		if m.closed {
+			m.mu.Unlock()
+			return ChannelInfo{}, ErrClosed
+		}
+		m.startSweeperLocked()
+		m.mu.Unlock()
+	}
+
+	now := m.clock()
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+
+	if cfg != nil {
+		ch.cfg = *cfg
+	}
+	ch.clearLocked()
+	ch.latest = 0
+	ch.createdAt = now
+	if cfg != nil {
+		// Recompute the sweeper cadence for the new policy.
+		m.signalSweep()
+	}
+	return ch.infoLocked(), nil
+}
+
 // Close implements Store. It stops the background sweeper and idempotently
 // marks the store closed; afterwards every method returns ErrClosed.
 //

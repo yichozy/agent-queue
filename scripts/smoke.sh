@@ -163,7 +163,14 @@ echo "$clear_out" | grep -q '^latest_offset: 14$' || fail "clear latest_offset !
 "$BIN/aq" describe --addr "$BASE" --channel "$CHANNEL" | grep -q 'count: 0' || fail "channel not empty after clear"
 publish --text "tok-15" | grep -q '^offset: 15$' || fail "publish after clear did not continue at offset 15"
 
-echo "== 9. graceful shutdown"
+echo "== 9. reset channel (offsets restart at 1)"
+reset_out="$("$BIN/aq" reset --addr "$BASE" --channel "$CHANNEL")" || fail "reset failed"
+echo "$reset_out" | grep -q '^latest_offset: 0$' || fail "reset latest_offset != 0: $reset_out"
+echo "$reset_out" | grep -q '^count: 0$' || fail "reset count != 0: $reset_out"
+publish --text "fresh-start" | grep -q '^offset: 1$' || fail "publish after reset did not restart at offset 1"
+"$BIN/aq" describe --addr "$BASE" --channel "$CHANNEL" | grep -q 'latest_offset: 1' || fail "describe after reset latest != 1"
+
+echo "== 10. graceful shutdown"
 kill -INT "$SERVER_PID" 2>/dev/null || true
 wait "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""

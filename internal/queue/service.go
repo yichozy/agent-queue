@@ -219,27 +219,37 @@ func (s *Service) CreateChannel(ctx context.Context, req *v1.CreateChannelReques
 	if err := store.ValidateChannelName(channel); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
 	}
-	cfg := s.cfg.DefaultChannelConfig
-	if requested := req.GetConfig(); requested != nil {
-		if requested.GetMaxMessages() > maxChannelMaxMessages {
-			return nil, connect.Errorf(connect.CodeInvalidArgument,
-				"max_messages %d exceeds the maximum of %d", requested.GetMaxMessages(), maxChannelMaxMessages)
-		}
-		ttlSeconds := requested.GetTtlSeconds()
-		if ttlSeconds < 0 || ttlSeconds > maxChannelTTLSeconds {
-			return nil, connect.Errorf(connect.CodeInvalidArgument,
-				"ttl_seconds %d must be between 0 and %d", ttlSeconds, maxChannelTTLSeconds)
-		}
-		cfg = store.ChannelConfig{
-			MaxMessages: int(requested.GetMaxMessages()),
-			TTL:         time.Duration(ttlSeconds) * time.Second,
-		}
+	cfg, err := s.channelConfig(req.GetConfig())
+	if err != nil {
+		return nil, err
 	}
 	info, err := s.store.CreateChannel(ctx, channel, cfg)
 	if err != nil {
 		return nil, s.mapStoreError("CreateChannel", err)
 	}
 	return &v1.CreateChannelResponse{Channel: channelDescription(info)}, nil
+}
+
+// channelConfig validates a wire retention policy and converts it to a store
+// config. A nil requested policy yields the server's default policy.
+func (s *Service) channelConfig(requested *v1.ChannelConfig) (store.ChannelConfig, error) {
+	cfg := s.cfg.DefaultChannelConfig
+	if requested == nil {
+		return cfg, nil
+	}
+	if requested.GetMaxMessages() > maxChannelMaxMessages {
+		return store.ChannelConfig{}, connect.Errorf(connect.CodeInvalidArgument,
+			"max_messages %d exceeds the maximum of %d", requested.GetMaxMessages(), maxChannelMaxMessages)
+	}
+	ttlSeconds := requested.GetTtlSeconds()
+	if ttlSeconds < 0 || ttlSeconds > maxChannelTTLSeconds {
+		return store.ChannelConfig{}, connect.Errorf(connect.CodeInvalidArgument,
+			"ttl_seconds %d must be between 0 and %d", ttlSeconds, maxChannelTTLSeconds)
+	}
+	return store.ChannelConfig{
+		MaxMessages: int(requested.GetMaxMessages()),
+		TTL:         time.Duration(ttlSeconds) * time.Second,
+	}, nil
 }
 
 // DescribeChannel returns offsets and retention configuration for a channel.
@@ -301,6 +311,29 @@ func (s *Service) ClearChannel(ctx context.Context, req *v1.ClearChannelRequest)
 		EarliestOffset: 0,
 		LatestOffset:   result.LatestOffset,
 	}, nil
+}
+
+// ResetChannel resets a channel to a freshly created state: offsets restart
+// at 1 and all messages, idempotency keys and consumer acknowledgements are
+// dropped. The channel keeps its retention policy unless a config is supplied.
+func (s *Service) ResetChannel(ctx context.Context, req *v1.ResetChannelRequest) (*v1.ResetChannelResponse, error) {
+	channel := req.GetChannel()
+	if err := store.ValidateChannelName(channel); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	var cfg *store.ChannelConfig
+	if req.GetConfig() != nil {
+		converted, err := s.channelConfig(req.GetConfig())
+		if err != nil {
+			return nil, err
+		}
+		cfg = &converted
+	}
+	info, err := s.store.ResetChannel(ctx, channel, cfg)
+	if err != nil {
+		return nil, s.mapStoreError("ResetChannel", err)
+	}
+	return &v1.ResetChannelResponse{Channel: channelDescription(info)}, nil
 }
 
 // validateTokenInput enforces the token size limits shared by Publish and

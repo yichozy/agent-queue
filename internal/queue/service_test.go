@@ -688,3 +688,67 @@ func TestClearChannel(t *testing.T) {
 	_, err = env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "bad channel"})
 	requireCode(t, err, connect.CodeInvalidArgument)
 }
+
+func TestResetChannel(t *testing.T) {
+	env := newEnv(t, queue.Config{})
+	for i := 0; i < 3; i++ {
+		publish(t, env.client, "resettable", string(rune('a'+i)))
+	}
+	if _, err := env.client.Ack(unaryCtx(t), &v1.AckRequest{
+		Channel:    "resettable",
+		ConsumerId: "consumer-1",
+		Offset:     2,
+	}); err != nil {
+		t.Fatalf("Ack: %v", err)
+	}
+
+	res, err := env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "resettable"})
+	if err != nil {
+		t.Fatalf("ResetChannel: %v", err)
+	}
+	channel := res.GetChannel()
+	if channel.GetEarliestOffset() != 0 || channel.GetLatestOffset() != 0 ||
+		channel.GetCount() != 0 || channel.GetConsumerCount() != 0 {
+		t.Fatalf("reset channel = %+v, want empty with latest 0", channel)
+	}
+
+	// Offsets restart at 1.
+	first := publish(t, env.client, "resettable", "fresh")
+	if first.GetOffset() != 1 {
+		t.Fatalf("publish after reset offset = %d, want 1", first.GetOffset())
+	}
+
+	// A supplied policy replaces the old one; an omitted policy keeps it.
+	res, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{
+		Channel: "resettable",
+		Config:  &v1.ChannelConfig{MaxMessages: 5, TtlSeconds: 120},
+	})
+	if err != nil {
+		t.Fatalf("ResetChannel with config: %v", err)
+	}
+	if cfg := res.GetChannel().GetConfig(); cfg.GetMaxMessages() != 5 || cfg.GetTtlSeconds() != 120 {
+		t.Fatalf("config after reset = %+v, want max 5 ttl 120", cfg)
+	}
+	res, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "resettable"})
+	if err != nil {
+		t.Fatalf("ResetChannel keep config: %v", err)
+	}
+	if cfg := res.GetChannel().GetConfig(); cfg.GetMaxMessages() != 5 || cfg.GetTtlSeconds() != 120 {
+		t.Fatalf("config was not preserved: %+v", cfg)
+	}
+
+	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "never-created"})
+	requireCode(t, err, connect.CodeNotFound)
+	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "bad channel"})
+	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{
+		Channel: "resettable",
+		Config:  &v1.ChannelConfig{MaxMessages: 1_000_001},
+	})
+	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{
+		Channel: "resettable",
+		Config:  &v1.ChannelConfig{TtlSeconds: -1},
+	})
+	requireCode(t, err, connect.CodeInvalidArgument)
+}

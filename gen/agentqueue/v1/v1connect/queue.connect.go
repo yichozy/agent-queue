@@ -43,6 +43,8 @@ const (
 	QueueServiceTrimProcedure = "/agentqueue.v1.QueueService/Trim"
 	// QueueServiceClearChannelProcedure is the procedure name of the QueueService's ClearChannel RPC.
 	QueueServiceClearChannelProcedure = "/agentqueue.v1.QueueService/ClearChannel"
+	// QueueServiceResetChannelProcedure is the procedure name of the QueueService's ResetChannel RPC.
+	QueueServiceResetChannelProcedure = "/agentqueue.v1.QueueService/ResetChannel"
 )
 
 var (
@@ -109,6 +111,13 @@ var (
 			Procedure:  QueueServiceClearChannelProcedure,
 		}
 	})
+	queueServiceResetChannelSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_agentqueue_v1_queue_proto.Services().ByName("QueueService").Methods().ByName("ResetChannel"),
+			Procedure:  QueueServiceResetChannelProcedure,
+		}
+	})
 )
 
 // QueueServiceClient is a client for the agentqueue.v1.QueueService service.
@@ -145,6 +154,17 @@ type QueueServiceClient interface {
 	// token continues from latest_offset + 1. Use Trim for partial removal by
 	// offset.
 	ClearChannel(context.Context, *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error)
+	// ResetChannel resets a channel to a freshly created, empty state while
+	// keeping its name: every token, idempotency key and consumer
+	// acknowledgement is dropped and the offset counter restarts at 1, so the
+	// next published token gets offset 1. The retention policy is preserved
+	// unless a new config is supplied.
+	//
+	// Use ClearChannel to empty a channel without restarting offsets. Existing
+	// subscriptions are not terminated by a reset; their server-side cursors
+	// become stale, so consumers that were connected across a reset must
+	// reconnect (or simply subscribe again) to observe the new offset range.
+	ResetChannel(context.Context, *v1.ResetChannelRequest) (*v1.ResetChannelResponse, error)
 }
 
 // NewQueueServiceClient constructs a client for the agentqueue.v1.QueueService service. Multiple
@@ -207,6 +227,17 @@ type QueueServiceHandler interface {
 	// token continues from latest_offset + 1. Use Trim for partial removal by
 	// offset.
 	ClearChannel(context.Context, *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error)
+	// ResetChannel resets a channel to a freshly created, empty state while
+	// keeping its name: every token, idempotency key and consumer
+	// acknowledgement is dropped and the offset counter restarts at 1, so the
+	// next published token gets offset 1. The retention policy is preserved
+	// unless a new config is supplied.
+	//
+	// Use ClearChannel to empty a channel without restarting offsets. Existing
+	// subscriptions are not terminated by a reset; their server-side cursors
+	// become stale, so consumers that were connected across a reset must
+	// reconnect (or simply subscribe again) to observe the new offset range.
+	ResetChannel(context.Context, *v1.ResetChannelRequest) (*v1.ResetChannelResponse, error)
 }
 
 // RegisterQueueServiceHandler registers svc as the agentqueue.v1.QueueService implementation on
@@ -223,6 +254,7 @@ func RegisterQueueServiceHandler(server *connect.Server, svc QueueServiceHandler
 		connect.Method{Spec: queueServiceListChannelsSpec(), Handler: adapter.listChannels},
 		connect.Method{Spec: queueServiceTrimSpec(), Handler: adapter.trim},
 		connect.Method{Spec: queueServiceClearChannelSpec(), Handler: adapter.clearChannel},
+		connect.Method{Spec: queueServiceResetChannelSpec(), Handler: adapter.resetChannel},
 	)
 }
 
@@ -278,6 +310,10 @@ func (UnimplementedQueueServiceHandler) Trim(context.Context, *v1.TrimRequest) (
 
 func (UnimplementedQueueServiceHandler) ClearChannel(context.Context, *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "agentqueue.v1.QueueService.ClearChannel is not implemented")
+}
+
+func (UnimplementedQueueServiceHandler) ResetChannel(context.Context, *v1.ResetChannelRequest) (*v1.ResetChannelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "agentqueue.v1.QueueService.ResetChannel is not implemented")
 }
 
 type queueServiceClient struct {
@@ -351,6 +387,14 @@ func (c *queueServiceClient) Trim(ctx context.Context, req *v1.TrimRequest) (*v1
 func (c *queueServiceClient) ClearChannel(ctx context.Context, req *v1.ClearChannelRequest) (*v1.ClearChannelResponse, error) {
 	var res v1.ClearChannelResponse
 	if err := c.client.CallUnary(ctx, queueServiceClearChannelSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *queueServiceClient) ResetChannel(ctx context.Context, req *v1.ResetChannelRequest) (*v1.ResetChannelResponse, error) {
+	var res v1.ResetChannelResponse
+	if err := c.client.CallUnary(ctx, queueServiceResetChannelSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -456,6 +500,18 @@ func (h queueServiceHandler) clearChannel(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.ClearChannel(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h queueServiceHandler) resetChannel(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResetChannelRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResetChannel(ctx, &req)
 	if err != nil {
 		return err
 	}

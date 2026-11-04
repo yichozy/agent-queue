@@ -201,6 +201,17 @@ type Store interface {
 	// channel (Cleared == 0).
 	ClearChannel(ctx context.Context, channel string) (ClearResult, error)
 
+	// ResetChannel resets channel to a freshly created, empty state while
+	// keeping its name: every retained token, idempotency key and consumer
+	// acknowledgement is dropped, the offset counter restarts at 1, and
+	// CreatedAt is refreshed.
+	//
+	// When cfg is nil the channel keeps its current retention policy;
+	// otherwise the policy is replaced. The returned ChannelInfo is the
+	// post-reset snapshot (EarliestOffset 0, LatestOffset 0, Count 0).
+	// ResetChannel returns ErrChannelNotFound for an unknown channel.
+	ResetChannel(ctx context.Context, channel string, cfg *ChannelConfig) (ChannelInfo, error)
+
 	// Close releases resources and makes further operations return ErrClosed.
 	// It is safe to call Close more than once.
 	Close() error

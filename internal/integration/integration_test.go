@@ -691,3 +691,54 @@ func TestClearChannelOverTheWire(t *testing.T) {
 		t.Fatalf("description = %+v, want [5..5] count 1", desc.GetChannel())
 	}
 }
+
+// TestResetChannelOverTheWire verifies the full reset: history, ACK state and
+// the offset counter go back to zero while the channel name survives, and the
+// next publish starts at offset 1 again.
+func TestResetChannelOverTheWire(t *testing.T) {
+	ts := newTestServer(t)
+	for i := 1; i <= 3; i++ {
+		ts.publish("run-reset", fmt.Sprintf("t%d", i))
+	}
+	if _, err := ts.client.Ack(context.Background(), &v1.AckRequest{
+		Channel:    "run-reset",
+		ConsumerId: "consumer-1",
+		Offset:     2,
+	}); err != nil {
+		t.Fatalf("ack: %v", err)
+	}
+
+	reset, err := ts.client.ResetChannel(context.Background(), &v1.ResetChannelRequest{Channel: "run-reset"})
+	if err != nil {
+		t.Fatalf("reset channel: %v", err)
+	}
+	channel := reset.GetChannel()
+	if channel.GetEarliestOffset() != 0 || channel.GetLatestOffset() != 0 ||
+		channel.GetCount() != 0 || channel.GetConsumerCount() != 0 {
+		t.Fatalf("reset channel = %+v, want empty with latest 0", channel)
+	}
+
+	// Offsets restart at 1 for the new lifetime.
+	if got := ts.publish("run-reset", "fresh-1"); got != 1 {
+		t.Fatalf("publish after reset offset = %d, want 1", got)
+	}
+
+	// Consumer ACK state was cleared, so consumer-only resume starts at 1.
+	resumed := ts.subscribe(&v1.SubscribeRequest{Channel: "run-reset", ConsumerId: "consumer-1"})
+	defer resumed.Close()
+	opened := expectOpened(t, resumed)
+	if opened.GetAckedOffset() != 0 || opened.GetResumeFrom() != 1 || opened.GetEarliestOffset() != 1 || opened.GetLatestOffset() != 1 {
+		t.Fatalf("opened after reset = %+v, want acked 0 resume_from 1 [1..1]", opened)
+	}
+	tokens := collectPayloads(t, resumed, 1)
+	assertOffsets(t, tokens, 1)
+	assertPayloads(t, tokens, []string{"fresh-1"})
+
+	desc, err := ts.client.DescribeChannel(context.Background(), &v1.DescribeChannelRequest{Channel: "run-reset"})
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+	if desc.GetChannel().GetLatestOffset() != 1 || desc.GetChannel().GetCount() != 1 {
+		t.Fatalf("description = %+v, want latest 1 count 1", desc.GetChannel())
+	}
+}

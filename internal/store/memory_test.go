@@ -1653,3 +1653,95 @@ func TestMemoryClearChannel(t *testing.T) {
 		}
 	})
 }
+
+func TestMemoryResetChannel(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	m := NewMemory(MemoryConfig{
+		SweepInterval: -1,
+		Clock:         func() time.Time { return now },
+	})
+	defer m.Close()
+
+	if _, err := m.CreateChannel(ctx, "ch", ChannelConfig{MaxMessages: 7, TTL: time.Hour}); err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	if _, err := m.Append(ctx, "ch", []TokenInput{
+		{Payload: []byte("a")},
+		{Payload: []byte("b"), IdempotencyKey: "k"},
+	}); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if _, err := m.Ack(ctx, "ch", "consumer-1", 2); err != nil {
+		t.Fatalf("Ack: %v", err)
+	}
+
+	now = now.Add(time.Minute)
+	info, err := m.ResetChannel(ctx, "ch", nil)
+	if err != nil {
+		t.Fatalf("ResetChannel: %v", err)
+	}
+	wantConfig := ChannelConfig{MaxMessages: 7, TTL: time.Hour}
+	if info.EarliestOffset != 0 || info.LatestOffset != 0 || info.Count != 0 || info.ConsumerCount != 0 {
+		t.Fatalf("reset info = %+v, want empty with latest 0", info)
+	}
+	if info.Config != wantConfig {
+		t.Fatalf("config after reset = %+v, want preserved %+v", info.Config, wantConfig)
+	}
+	if !info.CreatedAt.Equal(now) {
+		t.Fatalf("CreatedAt = %s, want refreshed %s", info.CreatedAt, now)
+	}
+	if tokens, err := m.Read(ctx, "ch", 1, 10); err != nil {
+		t.Fatalf("Read: %v", err)
+	} else if len(tokens) != 0 {
+		t.Fatalf("Read after reset = %d tokens, want 0", len(tokens))
+	}
+	if _, ok, err := m.AckedOffset(ctx, "ch", "consumer-1"); err != nil {
+		t.Fatalf("AckedOffset: %v", err)
+	} else if ok {
+		t.Fatal("AckedOffset survived ResetChannel")
+	}
+
+	// Offsets restart at 1 and the pre-reset idempotency key is forgotten.
+	first, err := m.Append(ctx, "ch", []TokenInput{{Payload: []byte("c"), IdempotencyKey: "k"}})
+	if err != nil {
+		t.Fatalf("Append after reset: %v", err)
+	}
+	if first[0].Offset != 1 || first[0].Duplicate {
+		t.Fatalf("first append after reset = %+v, want offset 1 duplicate false", first[0])
+	}
+	// Deduplication works again for the new lifetime.
+	dup, err := m.Append(ctx, "ch", []TokenInput{{Payload: []byte("c2"), IdempotencyKey: "k"}})
+	if err != nil {
+		t.Fatalf("Append duplicate after reset: %v", err)
+	}
+	if dup[0].Offset != 1 || !dup[0].Duplicate {
+		t.Fatalf("duplicate append after reset = %+v, want offset 1 duplicate true", dup[0])
+	}
+
+	// An explicit config replaces the preserved policy.
+	info, err = m.ResetChannel(ctx, "ch", &ChannelConfig{MaxMessages: 5})
+	if err != nil {
+		t.Fatalf("ResetChannel with config: %v", err)
+	}
+	if info.Config != (ChannelConfig{MaxMessages: 5}) || info.LatestOffset != 0 {
+		t.Fatalf("reset with config = %+v, want config {5, 0} latest 0", info)
+	}
+
+	if _, err := m.ResetChannel(ctx, "never-created", nil); !errors.Is(err, ErrChannelNotFound) {
+		t.Fatalf("unknown channel = %v, want ErrChannelNotFound", err)
+	}
+	if _, err := m.ResetChannel(ctx, "bad channel", nil); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("invalid name = %v, want ErrInvalidArgument", err)
+	}
+	negativeTTL := "-1s"
+	if _, err := m.ResetChannel(ctx, "ch", &ChannelConfig{TTL: time.Duration(-1) * time.Second}); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("negative ttl (%s) = %v, want ErrInvalidArgument", negativeTTL, err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := m.ResetChannel(ctx, "ch", nil); !errors.Is(err, ErrClosed) {
+		t.Fatalf("reset after close = %v, want ErrClosed", err)
+	}
+}

@@ -23,7 +23,7 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 	output := stdout + stderr
-	for _, want := range []string{"Usage:", "publish", "subscribe", "ack", "describe", "list", "create", "trim", "clear", "ping", "--addr"} {
+	for _, want := range []string{"Usage:", "publish", "subscribe", "ack", "describe", "list", "create", "trim", "clear", "reset", "ping", "--addr"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("help output does not mention %q:\n%s", want, output)
 		}
@@ -31,7 +31,7 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 }
 
 func TestSubcommandHelp(t *testing.T) {
-	commands := []string{"publish", "subscribe", "ack", "describe", "list", "create", "trim", "clear", "ping"}
+	commands := []string{"publish", "subscribe", "ack", "describe", "list", "create", "trim", "clear", "reset", "ping"}
 	for _, command := range commands {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := runCLI(t, []string{command, "--help"}, "")
@@ -76,6 +76,8 @@ func TestUsageErrors(t *testing.T) {
 		{"create tiny ttl", []string{"create", "--channel", "c", "--ttl", "1ms"}, "", "at least 1s"},
 		{"trim missing before", []string{"trim", "--channel", "c"}, "", "--before is required"},
 		{"clear missing channel", []string{"clear"}, "", "--channel is required"},
+		{"reset missing channel", []string{"reset"}, "", "--channel is required"},
+		{"reset tiny ttl", []string{"reset", "--channel", "c", "--ttl", "1ms"}, "", "at least 1s"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

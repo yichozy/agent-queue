@@ -1608,6 +1608,105 @@ func (x *ClearChannelResponse) GetLatestOffset() uint64 {
 	return 0
 }
 
+type ResetChannelRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Channel string                 `protobuf:"bytes,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	// Optional new retention policy. When absent the channel keeps its current
+	// policy.
+	Config        *ChannelConfig `protobuf:"bytes,2,opt,name=config,proto3,oneof" json:"config,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetChannelRequest) Reset() {
+	*x = ResetChannelRequest{}
+	mi := &file_agentqueue_v1_queue_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetChannelRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetChannelRequest) ProtoMessage() {}
+
+func (x *ResetChannelRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentqueue_v1_queue_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetChannelRequest.ProtoReflect.Descriptor instead.
+func (*ResetChannelRequest) Descriptor() ([]byte, []int) {
+	return file_agentqueue_v1_queue_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ResetChannelRequest) GetChannel() string {
+	if x != nil {
+		return x.Channel
+	}
+	return ""
+}
+
+func (x *ResetChannelRequest) GetConfig() *ChannelConfig {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
+type ResetChannelResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Snapshot after the reset: earliest_offset=0, latest_offset=0, count=0.
+	Channel       *ChannelDescription `protobuf:"bytes,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetChannelResponse) Reset() {
+	*x = ResetChannelResponse{}
+	mi := &file_agentqueue_v1_queue_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetChannelResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetChannelResponse) ProtoMessage() {}
+
+func (x *ResetChannelResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentqueue_v1_queue_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetChannelResponse.ProtoReflect.Descriptor instead.
+func (*ResetChannelResponse) Descriptor() ([]byte, []int) {
+	return file_agentqueue_v1_queue_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ResetChannelResponse) GetChannel() *ChannelDescription {
+	if x != nil {
+		return x.Channel
+	}
+	return nil
+}
+
 var File_agentqueue_v1_queue_proto protoreflect.FileDescriptor
 
 const file_agentqueue_v1_queue_proto_rawDesc = "" +
@@ -1723,7 +1822,13 @@ const file_agentqueue_v1_queue_proto_rawDesc = "" +
 	"\x14ClearChannelResponse\x12\x18\n" +
 	"\acleared\x18\x01 \x01(\rR\acleared\x12'\n" +
 	"\x0fearliest_offset\x18\x02 \x01(\x04R\x0eearliestOffset\x12#\n" +
-	"\rlatest_offset\x18\x03 \x01(\x04R\flatestOffset2\xf2\x05\n" +
+	"\rlatest_offset\x18\x03 \x01(\x04R\flatestOffset\"u\n" +
+	"\x13ResetChannelRequest\x12\x18\n" +
+	"\achannel\x18\x01 \x01(\tR\achannel\x129\n" +
+	"\x06config\x18\x02 \x01(\v2\x1c.agentqueue.v1.ChannelConfigH\x00R\x06config\x88\x01\x01B\t\n" +
+	"\a_config\"S\n" +
+	"\x14ResetChannelResponse\x12;\n" +
+	"\achannel\x18\x01 \x01(\v2!.agentqueue.v1.ChannelDescriptionR\achannel2\xcb\x06\n" +
 	"\fQueueService\x12H\n" +
 	"\aPublish\x12\x1d.agentqueue.v1.PublishRequest\x1a\x1e.agentqueue.v1.PublishResponse\x12W\n" +
 	"\fPublishBatch\x12\".agentqueue.v1.PublishBatchRequest\x1a#.agentqueue.v1.PublishBatchResponse\x12P\n" +
@@ -1733,7 +1838,8 @@ const file_agentqueue_v1_queue_proto_rawDesc = "" +
 	"\x0fDescribeChannel\x12%.agentqueue.v1.DescribeChannelRequest\x1a&.agentqueue.v1.DescribeChannelResponse\x12W\n" +
 	"\fListChannels\x12\".agentqueue.v1.ListChannelsRequest\x1a#.agentqueue.v1.ListChannelsResponse\x12?\n" +
 	"\x04Trim\x12\x1a.agentqueue.v1.TrimRequest\x1a\x1b.agentqueue.v1.TrimResponse\x12W\n" +
-	"\fClearChannel\x12\".agentqueue.v1.ClearChannelRequest\x1a#.agentqueue.v1.ClearChannelResponseB\x1fZ\x1dagent-queue/gen/agentqueue/v1b\x06proto3"
+	"\fClearChannel\x12\".agentqueue.v1.ClearChannelRequest\x1a#.agentqueue.v1.ClearChannelResponse\x12W\n" +
+	"\fResetChannel\x12\".agentqueue.v1.ResetChannelRequest\x1a#.agentqueue.v1.ResetChannelResponseB\x1fZ\x1dagent-queue/gen/agentqueue/v1b\x06proto3"
 
 var (
 	file_agentqueue_v1_queue_proto_rawDescOnce sync.Once
@@ -1747,7 +1853,7 @@ func file_agentqueue_v1_queue_proto_rawDescGZIP() []byte {
 	return file_agentqueue_v1_queue_proto_rawDescData
 }
 
-var file_agentqueue_v1_queue_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_agentqueue_v1_queue_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_agentqueue_v1_queue_proto_goTypes = []any{
 	(*Token)(nil),                   // 0: agentqueue.v1.Token
 	(*TokenInput)(nil),              // 1: agentqueue.v1.TokenInput
@@ -1775,14 +1881,16 @@ var file_agentqueue_v1_queue_proto_goTypes = []any{
 	(*TrimResponse)(nil),            // 23: agentqueue.v1.TrimResponse
 	(*ClearChannelRequest)(nil),     // 24: agentqueue.v1.ClearChannelRequest
 	(*ClearChannelResponse)(nil),    // 25: agentqueue.v1.ClearChannelResponse
-	nil,                             // 26: agentqueue.v1.Token.MetadataEntry
-	nil,                             // 27: agentqueue.v1.TokenInput.MetadataEntry
-	(*timestamppb.Timestamp)(nil),   // 28: google.protobuf.Timestamp
+	(*ResetChannelRequest)(nil),     // 26: agentqueue.v1.ResetChannelRequest
+	(*ResetChannelResponse)(nil),    // 27: agentqueue.v1.ResetChannelResponse
+	nil,                             // 28: agentqueue.v1.Token.MetadataEntry
+	nil,                             // 29: agentqueue.v1.TokenInput.MetadataEntry
+	(*timestamppb.Timestamp)(nil),   // 30: google.protobuf.Timestamp
 }
 var file_agentqueue_v1_queue_proto_depIdxs = []int32{
-	28, // 0: agentqueue.v1.Token.published_at:type_name -> google.protobuf.Timestamp
-	26, // 1: agentqueue.v1.Token.metadata:type_name -> agentqueue.v1.Token.MetadataEntry
-	27, // 2: agentqueue.v1.TokenInput.metadata:type_name -> agentqueue.v1.TokenInput.MetadataEntry
+	30, // 0: agentqueue.v1.Token.published_at:type_name -> google.protobuf.Timestamp
+	28, // 1: agentqueue.v1.Token.metadata:type_name -> agentqueue.v1.Token.MetadataEntry
+	29, // 2: agentqueue.v1.TokenInput.metadata:type_name -> agentqueue.v1.TokenInput.MetadataEntry
 	1,  // 3: agentqueue.v1.PublishRequest.token:type_name -> agentqueue.v1.TokenInput
 	1,  // 4: agentqueue.v1.PublishBatchRequest.tokens:type_name -> agentqueue.v1.TokenInput
 	8,  // 5: agentqueue.v1.SubscribeResponse.opened:type_name -> agentqueue.v1.SubscribeOpened
@@ -1794,31 +1902,35 @@ var file_agentqueue_v1_queue_proto_depIdxs = []int32{
 	21, // 11: agentqueue.v1.CreateChannelResponse.channel:type_name -> agentqueue.v1.ChannelDescription
 	21, // 12: agentqueue.v1.DescribeChannelResponse.channel:type_name -> agentqueue.v1.ChannelDescription
 	21, // 13: agentqueue.v1.ListChannelsResponse.channels:type_name -> agentqueue.v1.ChannelDescription
-	28, // 14: agentqueue.v1.ChannelDescription.created_at:type_name -> google.protobuf.Timestamp
+	30, // 14: agentqueue.v1.ChannelDescription.created_at:type_name -> google.protobuf.Timestamp
 	14, // 15: agentqueue.v1.ChannelDescription.config:type_name -> agentqueue.v1.ChannelConfig
-	2,  // 16: agentqueue.v1.QueueService.Publish:input_type -> agentqueue.v1.PublishRequest
-	4,  // 17: agentqueue.v1.QueueService.PublishBatch:input_type -> agentqueue.v1.PublishBatchRequest
-	6,  // 18: agentqueue.v1.QueueService.Subscribe:input_type -> agentqueue.v1.SubscribeRequest
-	12, // 19: agentqueue.v1.QueueService.Ack:input_type -> agentqueue.v1.AckRequest
-	15, // 20: agentqueue.v1.QueueService.CreateChannel:input_type -> agentqueue.v1.CreateChannelRequest
-	17, // 21: agentqueue.v1.QueueService.DescribeChannel:input_type -> agentqueue.v1.DescribeChannelRequest
-	19, // 22: agentqueue.v1.QueueService.ListChannels:input_type -> agentqueue.v1.ListChannelsRequest
-	22, // 23: agentqueue.v1.QueueService.Trim:input_type -> agentqueue.v1.TrimRequest
-	24, // 24: agentqueue.v1.QueueService.ClearChannel:input_type -> agentqueue.v1.ClearChannelRequest
-	3,  // 25: agentqueue.v1.QueueService.Publish:output_type -> agentqueue.v1.PublishResponse
-	5,  // 26: agentqueue.v1.QueueService.PublishBatch:output_type -> agentqueue.v1.PublishBatchResponse
-	7,  // 27: agentqueue.v1.QueueService.Subscribe:output_type -> agentqueue.v1.SubscribeResponse
-	13, // 28: agentqueue.v1.QueueService.Ack:output_type -> agentqueue.v1.AckResponse
-	16, // 29: agentqueue.v1.QueueService.CreateChannel:output_type -> agentqueue.v1.CreateChannelResponse
-	18, // 30: agentqueue.v1.QueueService.DescribeChannel:output_type -> agentqueue.v1.DescribeChannelResponse
-	20, // 31: agentqueue.v1.QueueService.ListChannels:output_type -> agentqueue.v1.ListChannelsResponse
-	23, // 32: agentqueue.v1.QueueService.Trim:output_type -> agentqueue.v1.TrimResponse
-	25, // 33: agentqueue.v1.QueueService.ClearChannel:output_type -> agentqueue.v1.ClearChannelResponse
-	25, // [25:34] is the sub-list for method output_type
-	16, // [16:25] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	14, // 16: agentqueue.v1.ResetChannelRequest.config:type_name -> agentqueue.v1.ChannelConfig
+	21, // 17: agentqueue.v1.ResetChannelResponse.channel:type_name -> agentqueue.v1.ChannelDescription
+	2,  // 18: agentqueue.v1.QueueService.Publish:input_type -> agentqueue.v1.PublishRequest
+	4,  // 19: agentqueue.v1.QueueService.PublishBatch:input_type -> agentqueue.v1.PublishBatchRequest
+	6,  // 20: agentqueue.v1.QueueService.Subscribe:input_type -> agentqueue.v1.SubscribeRequest
+	12, // 21: agentqueue.v1.QueueService.Ack:input_type -> agentqueue.v1.AckRequest
+	15, // 22: agentqueue.v1.QueueService.CreateChannel:input_type -> agentqueue.v1.CreateChannelRequest
+	17, // 23: agentqueue.v1.QueueService.DescribeChannel:input_type -> agentqueue.v1.DescribeChannelRequest
+	19, // 24: agentqueue.v1.QueueService.ListChannels:input_type -> agentqueue.v1.ListChannelsRequest
+	22, // 25: agentqueue.v1.QueueService.Trim:input_type -> agentqueue.v1.TrimRequest
+	24, // 26: agentqueue.v1.QueueService.ClearChannel:input_type -> agentqueue.v1.ClearChannelRequest
+	26, // 27: agentqueue.v1.QueueService.ResetChannel:input_type -> agentqueue.v1.ResetChannelRequest
+	3,  // 28: agentqueue.v1.QueueService.Publish:output_type -> agentqueue.v1.PublishResponse
+	5,  // 29: agentqueue.v1.QueueService.PublishBatch:output_type -> agentqueue.v1.PublishBatchResponse
+	7,  // 30: agentqueue.v1.QueueService.Subscribe:output_type -> agentqueue.v1.SubscribeResponse
+	13, // 31: agentqueue.v1.QueueService.Ack:output_type -> agentqueue.v1.AckResponse
+	16, // 32: agentqueue.v1.QueueService.CreateChannel:output_type -> agentqueue.v1.CreateChannelResponse
+	18, // 33: agentqueue.v1.QueueService.DescribeChannel:output_type -> agentqueue.v1.DescribeChannelResponse
+	20, // 34: agentqueue.v1.QueueService.ListChannels:output_type -> agentqueue.v1.ListChannelsResponse
+	23, // 35: agentqueue.v1.QueueService.Trim:output_type -> agentqueue.v1.TrimResponse
+	25, // 36: agentqueue.v1.QueueService.ClearChannel:output_type -> agentqueue.v1.ClearChannelResponse
+	27, // 37: agentqueue.v1.QueueService.ResetChannel:output_type -> agentqueue.v1.ResetChannelResponse
+	28, // [28:38] is the sub-list for method output_type
+	18, // [18:28] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_agentqueue_v1_queue_proto_init() }
@@ -1834,13 +1946,14 @@ func file_agentqueue_v1_queue_proto_init() {
 		(*SubscribeResponse_CursorExpired)(nil),
 	}
 	file_agentqueue_v1_queue_proto_msgTypes[15].OneofWrappers = []any{}
+	file_agentqueue_v1_queue_proto_msgTypes[26].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentqueue_v1_queue_proto_rawDesc), len(file_agentqueue_v1_queue_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

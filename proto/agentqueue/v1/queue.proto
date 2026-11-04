@@ -59,6 +59,18 @@ service QueueService {
   // token continues from latest_offset + 1. Use Trim for partial removal by
   // offset.
   rpc ClearChannel(ClearChannelRequest) returns (ClearChannelResponse);
+
+  // ResetChannel resets a channel to a freshly created, empty state while
+  // keeping its name: every token, idempotency key and consumer
+  // acknowledgement is dropped and the offset counter restarts at 1, so the
+  // next published token gets offset 1. The retention policy is preserved
+  // unless a new config is supplied.
+  //
+  // Use ClearChannel to empty a channel without restarting offsets. Existing
+  // subscriptions are not terminated by a reset; their server-side cursors
+  // become stale, so consumers that were connected across a reset must
+  // reconnect (or simply subscribe again) to observe the new offset range.
+  rpc ResetChannel(ResetChannelRequest) returns (ResetChannelResponse);
 }
 
 // Token is one unit pushed into a channel. In LLM streaming workloads a token
@@ -280,4 +292,16 @@ message ClearChannelResponse {
   // Highest offset ever assigned. It is preserved so offsets keep increasing
   // and stale resume cursors can be detected.
   uint64 latest_offset = 3;
+}
+
+message ResetChannelRequest {
+  string channel = 1;
+  // Optional new retention policy. When absent the channel keeps its current
+  // policy.
+  optional ChannelConfig config = 2;
+}
+
+message ResetChannelResponse {
+  // Snapshot after the reset: earliest_offset=0, latest_offset=0, count=0.
+  ChannelDescription channel = 1;
 }

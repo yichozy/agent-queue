@@ -1,7 +1,7 @@
 // Command aq is a small command-line client for the agent-queue server.
 //
-// It provides publish, subscribe, ack, describe, list, create, trim, clear and
-// ping subcommands. Run "aq --help" or "aq <command> --help" for details.
+// It provides publish, subscribe, ack, describe, list, create, trim, clear,
+// reset and ping subcommands. Run "aq --help" or "aq <command> --help" for details.
 package main
 
 import (
@@ -73,6 +73,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdTrim(commandArgs, *addr, stdout, stderr)
 	case "clear":
 		return cmdClear(commandArgs, *addr, stdout, stderr)
+	case "reset":
+		return cmdReset(commandArgs, *addr, stdout, stderr)
 	case "ping":
 		return cmdPing(commandArgs, *addr, stdout, stderr)
 	case "help":
@@ -100,6 +102,7 @@ Commands:
   create      Create a channel with optional retention limits
   trim        Drop retained tokens below an offset
   clear       Drop all retained tokens in a channel
+  reset       Reset a channel to empty and restart offsets at 1
   ping        Check the server health endpoint (/healthz)
 
 Global flags:
@@ -647,6 +650,65 @@ Flags:
 	fmt.Fprintf(stdout, "cleared: %d\n", resp.GetCleared())
 	fmt.Fprintf(stdout, "earliest_offset: %d\n", resp.GetEarliestOffset())
 	fmt.Fprintf(stdout, "latest_offset: %d\n", resp.GetLatestOffset())
+	return 0
+}
+
+// --- reset ----------------------------------------------------------------
+
+func cmdReset(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq reset", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	channel := fs.String("channel", "", "channel name (required)")
+	maxMessages := fs.Uint64("max-messages", 0, "new maximum retained tokens (0 = unlimited); omitted keeps the current policy")
+	ttl := fs.Duration("ttl", 0, "new maximum token age, e.g. 30m (0 = no expiry); omitted keeps the current policy")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq reset --channel NAME [--max-messages N] [--ttl DURATION] [--addr URL]
+
+Resets the channel to a freshly created, empty state: every retained token,
+idempotency key and consumer acknowledgement is dropped and offsets restart at
+1, so the next published token gets offset 1. The retention policy is kept
+unless --max-messages or --ttl is given.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	switch {
+	case *channel == "":
+		return usageError(fs, "reset: --channel is required")
+	case *ttl < 0:
+		return usageError(fs, "reset: --ttl must not be negative")
+	case *ttl > 0 && *ttl < time.Second:
+		return usageError(fs, "reset: --ttl must be at least 1s")
+	case *maxMessages > math.MaxUint32:
+		return usageError(fs, "reset: --max-messages is too large")
+	}
+
+	configSet := false
+	fs.Visit(func(flag *flag.Flag) {
+		if flag.Name == "max-messages" || flag.Name == "ttl" {
+			configSet = true
+		}
+	})
+	req := &v1.ResetChannelRequest{Channel: *channel}
+	if configSet {
+		req.Config = &v1.ChannelConfig{
+			MaxMessages: uint32(*maxMessages),
+			TtlSeconds:  int64(*ttl / time.Second),
+		}
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	resp, err := newServiceClient(*addr).ResetChannel(ctx, req)
+	if err != nil {
+		return fail(stderr, "reset: %v", err)
+	}
+	printChannel(stdout, resp.GetChannel())
 	return 0
 }
 
