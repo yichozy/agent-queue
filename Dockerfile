@@ -27,4 +27,7 @@ COPY --from=build /out/aq /usr/local/bin/aq
 
 EXPOSE 9090
 USER nonroot:nonroot
+# Distroless has no shell or curl; use the bundled CLI to probe /healthz.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+    CMD ["/usr/local/bin/aq", "ping", "--addr", "http://127.0.0.1:9090"]
 ENTRYPOINT ["/usr/local/bin/agent-queue"]

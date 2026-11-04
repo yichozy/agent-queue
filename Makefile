@@ -17,7 +17,7 @@ PROTOC_GEN_CONNECT_VERSION ?= v2.0.1
 
 export PATH := $(TOOLS_BIN):$(PATH)
 
-.PHONY: help tools generate build test test-race vet fmt tidy run-server run-cli smoke docker clean
+.PHONY: help tools generate build test test-race vet fmt tidy run-server run-cli smoke docker compose-up compose-down compose-logs clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -67,6 +67,15 @@ smoke: build ## Run the end-to-end smoke test against real binaries
 
 docker: ## Build the container image
 	docker build --build-arg VERSION=$(VERSION) -t agent-queue:$(VERSION) .
+
+compose-up: ## Start agent-queue with docker compose (build + wait for healthy)
+	docker compose up -d --build --wait
+
+compose-down: ## Stop and remove the docker compose stack
+	docker compose down
+
+compose-logs: ## Follow docker compose logs
+	docker compose logs -f agent-queue
 
 clean: ## Remove build and tool artifacts
 	rm -rf $(BIN_DIR)

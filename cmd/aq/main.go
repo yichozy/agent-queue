@@ -1,12 +1,13 @@
 // Command aq is a small command-line client for the agent-queue server.
 //
-// It provides publish, subscribe, ack, describe, list, create, and trim
+// It provides publish, subscribe, ack, describe, list, create, trim and ping
 // subcommands. Run "aq --help" or "aq <command> --help" for details.
 package main
 
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -70,6 +71,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdCreate(commandArgs, *addr, stdout, stderr)
 	case "trim":
 		return cmdTrim(commandArgs, *addr, stdout, stderr)
+	case "ping":
+		return cmdPing(commandArgs, *addr, stdout, stderr)
 	case "help":
 		printRootUsage(root.Output())
 		return 0
@@ -94,6 +97,7 @@ Commands:
   list        List channels
   create      Create a channel with optional retention limits
   trim        Drop retained tokens below an offset
+  ping        Check the server health endpoint (/healthz)
 
 Global flags:
   --addr URL   queue server base URL (default "http://127.0.0.1:9090")
@@ -603,6 +607,58 @@ Flags:
 	}
 	fmt.Fprintf(stdout, "earliest_offset: %d\n", resp.GetEarliestOffset())
 	fmt.Fprintf(stdout, "trimmed: %d\n", resp.GetTrimmed())
+	return 0
+}
+
+// --- ping -----------------------------------------------------------------
+
+// cmdPing checks the server's /healthz endpoint. It is intentionally simple so
+// it can be used as a container health check (the runtime image is distroless
+// and has no shell or curl).
+func cmdPing(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("aq ping", stderr)
+	addr := fs.String("addr", rootAddr, "queue server base URL")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Usage:
+  aq ping [--addr URL]
+
+Checks the queue server's /healthz endpoint. Exits 0 when the server reports
+status "ok" and 1 otherwise. It is also used by the image health check.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	baseURL := strings.TrimRight(*addr, "/")
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/healthz", nil)
+	if err != nil {
+		return fail(stderr, "ping: %v", err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return fail(stderr, "ping: %s is not reachable: %v", baseURL, err)
+	}
+	defer response.Body.Close()
+
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		return fail(stderr, "ping: decode /healthz response: %v", err)
+	}
+	if response.StatusCode != http.StatusOK || body.Status != "ok" {
+		return fail(stderr, "ping: %s reported status %q (HTTP %d)", baseURL, body.Status, response.StatusCode)
+	}
+	fmt.Fprintf(stdout, "ok: %s\n", baseURL)
 	return 0
 }
 

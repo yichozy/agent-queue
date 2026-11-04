@@ -1,0 +1,15 @@
+# Build context exclusions for the agent-queue image.
+.git
+.gitignore
+.env
+.env.*
+bin/
+.tools/
+.cache/
+data/
+coverage.out
+*.cover.out
+*.test
+.DS_Store
+.idea/
+docker-compose*.yml

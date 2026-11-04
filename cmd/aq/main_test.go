@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -20,7 +23,7 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 	output := stdout + stderr
-	for _, want := range []string{"Usage:", "publish", "subscribe", "ack", "describe", "list", "create", "trim", "--addr"} {
+	for _, want := range []string{"Usage:", "publish", "subscribe", "ack", "describe", "list", "create", "trim", "ping", "--addr"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("help output does not mention %q:\n%s", want, output)
 		}
@@ -28,7 +31,7 @@ func TestRootHelpListsSubcommands(t *testing.T) {
 }
 
 func TestSubcommandHelp(t *testing.T) {
-	commands := []string{"publish", "subscribe", "ack", "describe", "list", "create", "trim"}
+	commands := []string{"publish", "subscribe", "ack", "describe", "list", "create", "trim", "ping"}
 	for _, command := range commands {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := runCLI(t, []string{command, "--help"}, "")
@@ -129,4 +132,52 @@ func TestParseMetadataFlag(t *testing.T) {
 	if err := metadata.Set("missing-equals"); err == nil {
 		t.Fatal("Set(missing-equals) = nil, want an error")
 	}
+}
+
+func TestPing(t *testing.T) {
+	t.Run("healthy", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/healthz" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"status":"ok","service":"agent-queue"}`)
+		}))
+		defer server.Close()
+
+		code, stdout, stderr := runCLI(t, []string{"ping", "--addr", server.URL}, "")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+		}
+		if !strings.Contains(stdout, "ok:") {
+			t.Fatalf("stdout = %q, want a success line", stdout)
+		}
+	})
+
+	t.Run("unhealthy status", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"status":"degraded"}`)
+		}))
+		defer server.Close()
+
+		code, _, stderr := runCLI(t, []string{"ping", "--addr", server.URL}, "")
+		if code != 1 {
+			t.Fatalf("exit code = %d, want 1", code)
+		}
+		if !strings.Contains(stderr, "reported status") {
+			t.Fatalf("stderr = %q, want a status error", stderr)
+		}
+	})
+
+	t.Run("unreachable", func(t *testing.T) {
+		code, _, stderr := runCLI(t, []string{"ping", "--addr", "http://127.0.0.1:1"}, "")
+		if code != 1 {
+			t.Fatalf("exit code = %d, want 1", code)
+		}
+		if !strings.Contains(stderr, "not reachable") {
+			t.Fatalf("stderr = %q, want an unreachable error", stderr)
+		}
+	})
 }

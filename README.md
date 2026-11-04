@@ -74,6 +74,32 @@ for i in $(seq 1 20); do ./bin/aq publish --channel demo2 --text "token-$i"; sle
 2. 刷新后重新 `Subscribe({channel, consumerId})`（不传 `fromOffset`）；
 3. 服务端返回 `SubscribeOpened{acked_offset: N, resume_from: N+1}`，从 N+1 继续。
 
+## Docker / Docker Compose
+
+镜像使用多阶段构建产出单二进制（distroless、nonroot、只读根文件系统），compose 内置健康检查（用镜像里的 `aq ping` 探测 `/healthz`）。
+
+```bash
+cp .env.example .env          # 可选：调整宿主端口、retention、CORS 等
+docker compose up -d --build  # 构建并启动，等待 healthy
+docker compose ps             # STATUS 显示 (healthy)
+curl -s http://127.0.0.1:9090/healthz
+
+# 健康检查：宿主机 aq，或镜像内 CLI
+./bin/aq ping
+docker compose exec agent-queue /usr/local/bin/aq ping
+
+# 发布 / 续传订阅
+./bin/aq publish --channel demo --text hello
+./bin/aq subscribe --channel demo --from 1
+
+docker compose down
+```
+
+- 容器固定监听 `:9090`；宿主机端口由 `AGENT_QUEUE_PORT` 控制。所有服务端配置通过 `AGENT_QUEUE_*` 环境变量传入（完整列表见 `.env.example` 或下文配置表）。
+- 浏览器跨域访问需设置 `AGENT_QUEUE_CORS_ORIGINS`；生产环境不要使用 `*` + credentials 的组合。
+- 当前 Store 为内存实现：`docker compose restart/down` 会丢 channel 与 ACK 状态。需要持久化时替换 `Store` 实现并挂载数据卷即可。
+- 快捷命令：`make compose-up` / `make compose-down` / `make compose-logs`。
+
 ## 接口一览
 
 proto 定义：[`proto/agentqueue/v1/queue.proto`](proto/agentqueue/v1/queue.proto)，包名 `agentqueue.v1`，服务 `QueueService`。
@@ -242,6 +268,7 @@ aq describe  --channel c
 aq list
 aq create    --channel c --max-messages 5000 --ttl 30m
 aq trim      --channel c --before 100
+aq ping      --addr http://127.0.0.1:9090   # 健康检查（容器 healthcheck 也用它）
 ```
 
 默认 `--addr http://127.0.0.1:9090`。
@@ -312,6 +339,8 @@ make generate     # 由 proto 重新生成 Go 代码（需 buf，插件会安装
 make build        # 构建 bin/agent-queue 与 bin/aq
 make smoke        # 构建并跑端到端冒烟（真实二进制 + 真实网络 + 真实 agent 服务）
 make docker       # 构建容器镜像
+make compose-up   # docker compose up -d --build --wait
+make compose-down # docker compose down
 ```
 
 `scripts/smoke.sh` 会启动真实服务，验证：CLI 发布/消费、强制断流后自动续传（offset 连续不重）、ACK 后「刷新页面」无状态续传、幂等发布、describe/list/trim、Connect JSON 协议、CORS 预检、健康检查与优雅停机。
@@ -342,7 +371,8 @@ agent-queue/
 │   ├── transport/                    # HTTP 组装：CORS / 日志 / panic recovery / 健康检查
 │   └── integration/                  # 整栈集成测试
 ├── scripts/smoke.sh                  # 真实二进制端到端冒烟测试
-├── Makefile / Dockerfile / buf.gen.yaml
+├── docker-compose.yml / .env.example # Docker Compose 部署（健康检查用 aq ping）
+├── Makefile / Dockerfile / .dockerignore / buf.gen.yaml
 └── README.md
 ```
 

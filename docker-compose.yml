@@ -1,0 +1,60 @@
+# Docker Compose stack for agent-queue.
+#
+#   cp .env.example .env        # optional: tune port / retention / CORS
+#   docker compose up -d --build
+#   docker compose ps           # STATUS shows (healthy)
+#   docker compose down
+#
+# The server keeps its data in memory; restarting the container drops channels
+# and consumer acknowledgement state. The Store interface is ready for a
+# persistent implementation when durability is needed.
+name: agent-queue
+
+services:
+  agent-queue:
+    build:
+      context: .
+      args:
+        VERSION: ${AGENT_QUEUE_VERSION:-dev}
+    image: agent-queue:${AGENT_QUEUE_VERSION:-dev}
+    ports:
+      # Host port -> container port. The container always listens on :9090.
+      - "${AGENT_QUEUE_PORT:-9090}:9090"
+    environment:
+      # Agent-queue is a single binary configured exclusively through flags or
+      # AGENT_QUEUE_* environment variables. Relative flags are passed in their
+      # environment form here.
+      AGENT_QUEUE_LISTEN: ":9090"
+      AGENT_QUEUE_LOG_LEVEL: ${AGENT_QUEUE_LOG_LEVEL:-info}
+      AGENT_QUEUE_LOG_FORMAT: ${AGENT_QUEUE_LOG_FORMAT:-json}
+      AGENT_QUEUE_HEARTBEAT_INTERVAL: ${AGENT_QUEUE_HEARTBEAT_INTERVAL:-15s}
+      AGENT_QUEUE_DEFAULT_MAX_MESSAGES: ${AGENT_QUEUE_DEFAULT_MAX_MESSAGES:-10000}
+      AGENT_QUEUE_DEFAULT_TTL: ${AGENT_QUEUE_DEFAULT_TTL:-1h}
+      AGENT_QUEUE_MAX_PAYLOAD_BYTES: ${AGENT_QUEUE_MAX_PAYLOAD_BYTES:-65536}
+      AGENT_QUEUE_DEFAULT_MAX_BATCH: ${AGENT_QUEUE_DEFAULT_MAX_BATCH:-32}
+      AGENT_QUEUE_MAX_BATCH: ${AGENT_QUEUE_MAX_BATCH:-256}
+      AGENT_QUEUE_MAX_BATCH_TOKENS: ${AGENT_QUEUE_MAX_BATCH_TOKENS:-1000}
+      AGENT_QUEUE_CORS_ORIGINS: "${AGENT_QUEUE_CORS_ORIGINS:-*}"
+      AGENT_QUEUE_CORS_ALLOW_CREDENTIALS: ${AGENT_QUEUE_CORS_ALLOW_CREDENTIALS:-false}
+      AGENT_QUEUE_SHUTDOWN_TIMEOUT: ${AGENT_QUEUE_SHUTDOWN_TIMEOUT:-10s}
+      AGENT_QUEUE_READ_HEADER_TIMEOUT: ${AGENT_QUEUE_READ_HEADER_TIMEOUT:-10s}
+    # The image is distroless, so the health probe uses the bundled aq CLI.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/aq", "ping", "--addr", "http://127.0.0.1:9090"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # Long-lived streaming RPCs get canceled on SIGTERM; leave enough time for
+    # the configured AGENT_QUEUE_SHUTDOWN_TIMEOUT to complete before SIGKILL.
+    stop_grace_period: ${AGENT_QUEUE_STOP_GRACE_PERIOD:-15s}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
