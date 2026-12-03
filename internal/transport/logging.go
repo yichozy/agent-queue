@@ -47,9 +47,9 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter 
 
 func (r *statusRecorder) written() bool { return r.wroteHeader }
 
-// withRequestLogging logs one line per completed request. For streaming RPCs
+// with_request_logging logs one line per completed request. For streaming RPCs
 // that means one line per subscription lifetime, including its final status.
-func withRequestLogging(logger *slog.Logger, next http.Handler) http.Handler {
+func with_request_logging(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -77,10 +77,10 @@ func withRequestLogging(logger *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-// withRecovery turns a handler panic into a 500 response, or aborts the
+// with_recovery turns a handler panic into a 500 response, or aborts the
 // connection when the response has already started (a streaming RPC that
 // panicked mid-stream must not look like a clean EOF to the client).
-func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
+func with_recovery(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			recovered := recover()

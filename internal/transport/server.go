@@ -33,7 +33,7 @@ type Config struct {
 	ReadHeaderTimeout time.Duration
 }
 
-func (c Config) withDefaults() Config {
+func (c Config) with_defaults() Config {
 	if c.Logger == nil {
 		c.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -53,20 +53,20 @@ func (c Config) withDefaults() Config {
 //   - GET /healthz, GET /readyz  liveness/readiness probes
 //   - /agentqueue.v1.QueueService/*  ConnectRPC, gRPC and gRPC-Web procedures
 func NewHandler(cfg Config, handler v1connect.QueueServiceHandler) http.Handler {
-	cfg = cfg.withDefaults()
+	cfg = cfg.with_defaults()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", handleHealth)
-	mux.HandleFunc("GET /readyz", handleHealth)
+	mux.HandleFunc("GET /healthz", handle_health)
+	mux.HandleFunc("GET /readyz", handle_health)
 
 	server := connect.NewServer()
 	v1connect.RegisterQueueServiceHandler(server, handler)
 	connecthttp.Mount(mux, server)
 
 	// Outermost first: logging, panic recovery, CORS, routes.
-	return withRequestLogging(cfg.Logger, withRecovery(cfg.Logger, withCORS(cfg.CORS, mux)))
+	return with_request_logging(cfg.Logger, with_recovery(cfg.Logger, with_cors(cfg.CORS, mux)))
 }
 
-func handleHealth(w http.ResponseWriter, _ *http.Request) {
+func handle_health(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -84,7 +84,7 @@ type Server struct {
 
 // New returns a Server serving handler at cfg.Addr.
 func New(cfg Config, handler v1connect.QueueServiceHandler) *Server {
-	return &Server{cfg: cfg.withDefaults(), handler: handler}
+	return &Server{cfg: cfg.with_defaults(), handler: handler}
 }
 
 // Handler returns the HTTP handler tree for this server.

@@ -17,10 +17,10 @@ import (
 	v1connect "agent-queue/gen/agentqueue/v1/v1connect"
 )
 
-func testLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+func test_logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 func TestHealthEndpoints(t *testing.T) {
-	handler := NewHandler(Config{Logger: testLogger()}, v1connect.UnimplementedQueueServiceHandler{})
+	handler := NewHandler(Config{Logger: test_logger()}, v1connect.UnimplementedQueueServiceHandler{})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
@@ -48,7 +48,7 @@ func TestHealthEndpoints(t *testing.T) {
 }
 
 func TestQueueServiceIsMounted(t *testing.T) {
-	handler := NewHandler(Config{Logger: testLogger()}, v1connect.UnimplementedQueueServiceHandler{})
+	handler := NewHandler(Config{Logger: test_logger()}, v1connect.UnimplementedQueueServiceHandler{})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
@@ -64,7 +64,7 @@ func TestQueueServiceIsMounted(t *testing.T) {
 
 func TestCORSPreflightAllowed(t *testing.T) {
 	handler := NewHandler(Config{
-		Logger: testLogger(),
+		Logger: test_logger(),
 		CORS: CORSConfig{
 			AllowedOrigins: []string{"http://localhost:3000"},
 			MaxAge:         time.Minute,
@@ -100,7 +100,7 @@ func TestCORSPreflightAllowed(t *testing.T) {
 
 func TestCORSPreflightDisallowedOrigin(t *testing.T) {
 	handler := NewHandler(Config{
-		Logger: testLogger(),
+		Logger: test_logger(),
 		CORS:   CORSConfig{AllowedOrigins: []string{"http://localhost:3000"}},
 	}, v1connect.UnimplementedQueueServiceHandler{})
 
@@ -120,7 +120,7 @@ func TestCORSPreflightDisallowedOrigin(t *testing.T) {
 
 func TestCORSActualRequestHeaders(t *testing.T) {
 	handler := NewHandler(Config{
-		Logger: testLogger(),
+		Logger: test_logger(),
 		CORS:   CORSConfig{AllowedOrigins: []string{"http://localhost:3000/"}},
 	}, v1connect.UnimplementedQueueServiceHandler{})
 
@@ -140,7 +140,7 @@ func TestCORSActualRequestHeaders(t *testing.T) {
 
 func TestCORSWildcard(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	handler := withCORS(CORSConfig{AllowedOrigins: []string{"*"}}, next)
+	handler := with_cors(CORSConfig{AllowedOrigins: []string{"*"}}, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/rpc", strings.NewReader("{}"))
 	req.Header.Set("Origin", "https://any.example.com")
@@ -156,7 +156,7 @@ func TestCORSWildcard(t *testing.T) {
 
 func TestCORSCredentialsEchoesOrigin(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	handler := withCORS(CORSConfig{AllowedOrigins: []string{"*"}, AllowCredentials: true}, next)
+	handler := with_cors(CORSConfig{AllowedOrigins: []string{"*"}, AllowCredentials: true}, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/rpc", strings.NewReader("{}"))
 	req.Header.Set("Origin", "https://app.example.com")
@@ -172,7 +172,7 @@ func TestCORSCredentialsEchoesOrigin(t *testing.T) {
 
 func TestCORSDisabled(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	handler := withCORS(CORSConfig{}, next)
+	handler := with_cors(CORSConfig{}, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/rpc", strings.NewReader("{}"))
 	req.Header.Set("Origin", "https://app.example.com")
@@ -184,7 +184,7 @@ func TestCORSDisabled(t *testing.T) {
 }
 
 func TestRecoveryWritesInternalServerError(t *testing.T) {
-	handler := withRecovery(testLogger(), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := with_recovery(test_logger(), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
 	}))
 	rec := httptest.NewRecorder()
@@ -199,7 +199,7 @@ func TestRecoveryAbortsAfterHeaders(t *testing.T) {
 	recorder := &statusRecorder{ResponseWriter: rec, status: http.StatusOK}
 	recorder.WriteHeader(http.StatusOK)
 
-	handler := withRecovery(testLogger(), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := with_recovery(test_logger(), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom after headers")
 	}))
 
@@ -225,7 +225,7 @@ func TestRecoveryAbortsAfterHeaders(t *testing.T) {
 func TestServerRunGracefulShutdown(t *testing.T) {
 	srv := New(Config{
 		Addr:            "127.0.0.1:0",
-		Logger:          testLogger(),
+		Logger:          test_logger(),
 		ShutdownTimeout: 2 * time.Second,
 	}, v1connect.UnimplementedQueueServiceHandler{})
 
@@ -248,7 +248,7 @@ func TestServerRunGracefulShutdown(t *testing.T) {
 }
 
 func TestServerRunListenError(t *testing.T) {
-	srv := New(Config{Addr: "256.256.256.256:99999", Logger: testLogger()}, v1connect.UnimplementedQueueServiceHandler{})
+	srv := New(Config{Addr: "256.256.256.256:99999", Logger: test_logger()}, v1connect.UnimplementedQueueServiceHandler{})
 	err := srv.Run(context.Background())
 	if err == nil {
 		t.Fatal("Run: expected listen error")

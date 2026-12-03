@@ -140,7 +140,7 @@ func (m *Memory) gate(ctx context.Context) error {
 // existingChannel returns an existing channel. It reports ErrClosed if the
 // store was closed concurrently and ErrChannelNotFound if the channel is
 // unknown. Channels are never deleted, so the returned pointer stays valid.
-func (m *Memory) existingChannel(name string) (*channel, error) {
+func (m *Memory) existing_channel(name string) (*channel, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.closed {
@@ -155,7 +155,7 @@ func (m *Memory) existingChannel(name string) (*channel, error) {
 
 // channelForAppend returns the named channel, auto-creating it with cfg when
 // absent. Creation is serialised so racing producers observe one channel.
-func (m *Memory) channelForAppend(name string, cfg ChannelConfig) (*channel, error) {
+func (m *Memory) channel_for_append(name string, cfg ChannelConfig) (*channel, error) {
 	m.mu.RLock()
 	if m.closed {
 		m.mu.RUnlock()
@@ -175,35 +175,35 @@ func (m *Memory) channelForAppend(name string, cfg ChannelConfig) (*channel, err
 	if ch, ok := m.channels[name]; ok {
 		return ch, nil
 	}
-	return m.createChannelLocked(name, cfg), nil
+	return m.create_channel_locked(name, cfg), nil
 }
 
 // createChannelLocked adds a new channel to the registry. The caller must hold
 // m.mu for writing. It also starts the TTL sweeper if this channel needs it.
-func (m *Memory) createChannelLocked(name string, cfg ChannelConfig) *channel {
-	ch := newChannel(name, cfg, m.clock())
+func (m *Memory) create_channel_locked(name string, cfg ChannelConfig) *channel {
+	ch := new_channel(name, cfg, m.clock())
 	m.channels[name] = ch
 	if ch.cfg.TTL > 0 {
-		m.startSweeperLocked()
-		m.signalSweep()
+		m.start_sweeper_locked()
+		m.signal_sweep()
 	}
 	return ch
 }
 
 // startSweeperLocked launches the background TTL sweeper at most once. The
 // caller must hold m.mu for writing.
-func (m *Memory) startSweeperLocked() {
+func (m *Memory) start_sweeper_locked() {
 	if m.sweeperStarted || m.closed || m.cfg.SweepInterval < 0 {
 		return
 	}
 	m.sweeperStarted = true
 	m.wg.Add(1)
-	go m.sweepLoop()
+	go m.sweep_loop()
 }
 
 // signalSweep nudges the sweeper so it can recompute its interval after a
 // channel with a TTL is created. It never blocks.
-func (m *Memory) signalSweep() {
+func (m *Memory) signal_sweep() {
 	select {
 	case m.sweepWake <- struct{}{}:
 	default:
@@ -213,7 +213,7 @@ func (m *Memory) signalSweep() {
 // nextSweepWait reports how long the sweeper should sleep before its next pass.
 // It returns 0 when no channel has a TTL (or the store is closed), meaning the
 // sweeper should block until it is woken or stopped.
-func (m *Memory) nextSweepWait() time.Duration {
+func (m *Memory) next_sweep_wait() time.Duration {
 	m.mu.RLock()
 	if m.closed {
 		m.mu.RUnlock()
@@ -248,14 +248,14 @@ func (m *Memory) nextSweepWait() time.Duration {
 
 // sweepLoop periodically expires TTL'd tokens. It exits when Close closes the
 // stop channel.
-func (m *Memory) sweepLoop() {
+func (m *Memory) sweep_loop() {
 	defer m.wg.Done()
 
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 
 	for {
-		wait := m.nextSweepWait()
+		wait := m.next_sweep_wait()
 		if wait <= 0 {
 			select {
 			case <-m.stop:
@@ -279,14 +279,14 @@ func (m *Memory) sweepLoop() {
 		case <-m.sweepWake:
 			// A new TTL'd channel appeared; recompute the interval.
 		case <-timer.C:
-			m.sweepExpired()
+			m.sweep_expired()
 		}
 	}
 }
 
 // sweepExpired drops TTL-expired tokens from every channel. It uses a single
 // clock reading for all channels.
-func (m *Memory) sweepExpired() {
+func (m *Memory) sweep_expired() {
 	now := m.clock()
 
 	m.mu.RLock()
@@ -299,7 +299,7 @@ func (m *Memory) sweepExpired() {
 	swept := 0
 	for _, ch := range channels {
 		ch.mu.Lock()
-		swept += ch.purgeExpiredLocked(now)
+		swept += ch.purge_expired_locked(now)
 		ch.mu.Unlock()
 	}
 	if swept > 0 {
@@ -315,7 +315,7 @@ func (m *Memory) CreateChannel(ctx context.Context, name string, cfg ChannelConf
 	if err := ValidateChannelName(name); err != nil {
 		return ChannelInfo{}, err
 	}
-	if err := validateChannelConfig(cfg); err != nil {
+	if err := validate_channel_config(cfg); err != nil {
 		return ChannelInfo{}, err
 	}
 
@@ -327,9 +327,9 @@ func (m *Memory) CreateChannel(ctx context.Context, name string, cfg ChannelConf
 	if _, ok := m.channels[name]; ok {
 		return ChannelInfo{}, ErrChannelExists
 	}
-	ch := m.createChannelLocked(name, cfg)
+	ch := m.create_channel_locked(name, cfg)
 	ch.mu.Lock()
-	info := ch.infoLocked()
+	info := ch.info_locked()
 	ch.mu.Unlock()
 	return info, nil
 }
@@ -342,7 +342,7 @@ func (m *Memory) EnsureChannel(ctx context.Context, name string, cfg ChannelConf
 	if err := ValidateChannelName(name); err != nil {
 		return ChannelInfo{}, err
 	}
-	if err := validateChannelConfig(cfg); err != nil {
+	if err := validate_channel_config(cfg); err != nil {
 		return ChannelInfo{}, err
 	}
 
@@ -366,7 +366,7 @@ func (m *Memory) EnsureChannel(ctx context.Context, name string, cfg ChannelConf
 		m.mu.Unlock()
 		return ch.snapshot(m.clock()), nil
 	}
-	ch = m.createChannelLocked(name, cfg)
+	ch = m.create_channel_locked(name, cfg)
 	m.mu.Unlock()
 	return ch.snapshot(m.clock()), nil
 }
@@ -380,7 +380,7 @@ func (m *Memory) Append(ctx context.Context, name string, inputs []TokenInput) (
 		return nil, err
 	}
 
-	ch, err := m.channelForAppend(name, m.cfg.DefaultChannelConfig)
+	ch, err := m.channel_for_append(name, m.cfg.DefaultChannelConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +393,7 @@ func (m *Memory) Append(ctx context.Context, name string, inputs []TokenInput) (
 
 	// Tokens whose TTL elapsed are logically gone; their idempotency keys must
 	// be forgotten before dedupe so a retry after expiry appends anew.
-	ch.purgeExpiredLocked(now)
+	ch.purge_expired_locked(now)
 
 	appended := 0
 	for i, in := range inputs {
@@ -407,9 +407,9 @@ func (m *Memory) Append(ctx context.Context, name string, inputs []TokenInput) (
 		ch.latest++
 		token := Token{
 			Offset:         ch.latest,
-			Payload:        cloneBytes(in.Payload),
+			Payload:        clone_bytes(in.Payload),
 			IdempotencyKey: in.IdempotencyKey,
-			Metadata:       cloneMetadata(in.Metadata),
+			Metadata:       clone_metadata(in.Metadata),
 			PublishedAt:    now,
 		}
 		ch.tokens = append(ch.tokens, token)
@@ -422,9 +422,9 @@ func (m *Memory) Append(ctx context.Context, name string, inputs []TokenInput) (
 	}
 
 	if appended > 0 {
-		ch.enforceRetentionLocked()
-		ch.enforceIdempotencyCapLocked(m.cfg.MaxIdempotencyKeysPerChannel)
-		ch.notifyLocked()
+		ch.enforce_retention_locked()
+		ch.enforce_idempotency_cap_locked(m.cfg.MaxIdempotencyKeysPerChannel)
+		ch.notify_locked()
 	}
 	return results, nil
 }
@@ -440,7 +440,7 @@ func (m *Memory) Read(ctx context.Context, name string, from uint64, max int) ([
 	if max < 0 {
 		return nil, fmt.Errorf("%w: read limit must not be negative: %d", ErrInvalidArgument, max)
 	}
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return nil, err
 	}
@@ -448,9 +448,9 @@ func (m *Memory) Read(ctx context.Context, name string, from uint64, max int) ([
 	now := m.clock()
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
-	ch.purgeExpiredLocked(now)
+	ch.purge_expired_locked(now)
 
-	earliest, count := ch.offsetsLocked()
+	earliest, count := ch.offsets_locked()
 	if count == 0 || max == 0 {
 		return []Token{}, nil
 	}
@@ -482,7 +482,7 @@ func (m *Memory) Info(ctx context.Context, name string) (ChannelInfo, error) {
 	if err := ValidateChannelName(name); err != nil {
 		return ChannelInfo{}, err
 	}
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return ChannelInfo{}, err
 	}
@@ -523,7 +523,7 @@ func (m *Memory) Watch(name string) (<-chan struct{}, error) {
 	if err := ValidateChannelName(name); err != nil {
 		return nil, err
 	}
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return nil, err
 	}
@@ -548,7 +548,7 @@ func (m *Memory) Ack(ctx context.Context, name, consumerID string, offset uint64
 	if offset == 0 {
 		return 0, fmt.Errorf("%w: ack offset must be greater than zero", ErrInvalidArgument)
 	}
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return 0, err
 	}
@@ -565,7 +565,7 @@ func (m *Memory) Ack(ctx context.Context, name, consumerID string, offset uint64
 
 	elem := ch.ackOrder.PushBack(consumerID)
 	ch.acked[consumerID] = &ackEntry{offset: offset, elem: elem}
-	ch.enforceConsumerCapLocked(m.cfg.MaxConsumersPerChannel)
+	ch.enforce_consumer_cap_locked(m.cfg.MaxConsumersPerChannel)
 	return offset, nil
 }
 
@@ -581,7 +581,7 @@ func (m *Memory) AckedOffset(ctx context.Context, name, consumerID string) (uint
 		return 0, false, err
 	}
 
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		if errors.Is(err, ErrChannelNotFound) {
 			// Contract: an unknown channel simply has no acknowledgement.
@@ -607,7 +607,7 @@ func (m *Memory) Trim(ctx context.Context, name string, beforeOffset uint64) (ui
 	if err := ValidateChannelName(name); err != nil {
 		return 0, 0, err
 	}
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -618,9 +618,9 @@ func (m *Memory) Trim(ctx context.Context, name string, beforeOffset uint64) (ui
 
 	// Trim also flushes logically expired tokens, but only tokens removed by the
 	// requested offset are counted as "removed" by this call.
-	ch.purgeExpiredLocked(now)
-	removed := ch.trimBeforeLocked(beforeOffset)
-	earliest, _ := ch.offsetsLocked()
+	ch.purge_expired_locked(now)
+	removed := ch.trim_before_locked(beforeOffset)
+	earliest, _ := ch.offsets_locked()
 	return earliest, removed, nil
 }
 
@@ -632,7 +632,7 @@ func (m *Memory) ClearChannel(ctx context.Context, name string) (ClearResult, er
 	if err := ValidateChannelName(name); err != nil {
 		return ClearResult{}, err
 	}
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return ClearResult{}, err
 	}
@@ -643,8 +643,8 @@ func (m *Memory) ClearChannel(ctx context.Context, name string) (ClearResult, er
 
 	// Flush expired tokens first: they are already logically gone and must
 	// not inflate the reported count.
-	ch.purgeExpiredLocked(now)
-	cleared := ch.clearLocked()
+	ch.purge_expired_locked(now)
+	cleared := ch.clear_locked()
 	return ClearResult{Cleared: cleared, LatestOffset: ch.latest}, nil
 }
 
@@ -657,12 +657,12 @@ func (m *Memory) ResetChannel(ctx context.Context, name string, cfg *ChannelConf
 		return ChannelInfo{}, err
 	}
 	if cfg != nil {
-		if err := validateChannelConfig(*cfg); err != nil {
+		if err := validate_channel_config(*cfg); err != nil {
 			return ChannelInfo{}, err
 		}
 	}
 
-	ch, err := m.existingChannel(name)
+	ch, err := m.existing_channel(name)
 	if err != nil {
 		return ChannelInfo{}, err
 	}
@@ -675,7 +675,7 @@ func (m *Memory) ResetChannel(ctx context.Context, name string, cfg *ChannelConf
 			m.mu.Unlock()
 			return ChannelInfo{}, ErrClosed
 		}
-		m.startSweeperLocked()
+		m.start_sweeper_locked()
 		m.mu.Unlock()
 	}
 
@@ -686,14 +686,14 @@ func (m *Memory) ResetChannel(ctx context.Context, name string, cfg *ChannelConf
 	if cfg != nil {
 		ch.cfg = *cfg
 	}
-	ch.clearLocked()
+	ch.clear_locked()
 	ch.latest = 0
 	ch.createdAt = now
 	if cfg != nil {
 		// Recompute the sweeper cadence for the new policy.
-		m.signalSweep()
+		m.signal_sweep()
 	}
-	return ch.infoLocked(), nil
+	return ch.info_locked(), nil
 }
 
 // Close implements Store. It stops the background sweeper and idempotently
@@ -715,8 +715,8 @@ func (m *Memory) Close() error {
 	return nil
 }
 
-// validateChannelConfig rejects malformed retention policies.
-func validateChannelConfig(cfg ChannelConfig) error {
+// validate_channel_config rejects malformed retention policies.
+func validate_channel_config(cfg ChannelConfig) error {
 	if cfg.MaxMessages < 0 {
 		return fmt.Errorf("%w: channel max messages must not be negative: %d", ErrInvalidArgument, cfg.MaxMessages)
 	}
@@ -776,7 +776,7 @@ type ackEntry struct {
 	elem   *list.Element
 }
 
-func newChannel(name string, cfg ChannelConfig, now time.Time) *channel {
+func new_channel(name string, cfg ChannelConfig, now time.Time) *channel {
 	return &channel{
 		name:      name,
 		cfg:       cfg,
@@ -788,14 +788,14 @@ func newChannel(name string, cfg ChannelConfig, now time.Time) *channel {
 }
 
 // countLocked returns the number of retained tokens.
-func (c *channel) countLocked() int {
+func (c *channel) count_locked() int {
 	return len(c.tokens) - c.head
 }
 
 // offsetsLocked returns the earliest retained offset (0 when empty) and the
 // number of retained tokens.
-func (c *channel) offsetsLocked() (earliest uint64, count int) {
-	count = c.countLocked()
+func (c *channel) offsets_locked() (earliest uint64, count int) {
+	count = c.count_locked()
 	if count == 0 {
 		return 0, 0
 	}
@@ -803,8 +803,8 @@ func (c *channel) offsetsLocked() (earliest uint64, count int) {
 }
 
 // infoLocked returns a metadata snapshot. The caller must hold c.mu.
-func (c *channel) infoLocked() ChannelInfo {
-	earliest, count := c.offsetsLocked()
+func (c *channel) info_locked() ChannelInfo {
+	earliest, count := c.offsets_locked()
 	return ChannelInfo{
 		Name:           c.name,
 		EarliestOffset: earliest,
@@ -820,13 +820,13 @@ func (c *channel) infoLocked() ChannelInfo {
 func (c *channel) snapshot(now time.Time) ChannelInfo {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.purgeExpiredLocked(now)
-	return c.infoLocked()
+	c.purge_expired_locked(now)
+	return c.info_locked()
 }
 
 // notifyLocked closes the current watch channel and installs a fresh one so
 // that the next append wakes exactly the callers that are waiting now.
-func (c *channel) notifyLocked() {
+func (c *channel) notify_locked() {
 	close(c.watch)
 	c.watch = make(chan struct{})
 }
@@ -834,7 +834,7 @@ func (c *channel) notifyLocked() {
 // purgeExpiredLocked drops retained tokens whose age is at least the channel
 // TTL. Tokens are appended in clock order, so only a prefix can be expired; a
 // token is expired once now.Sub(PublishedAt) >= TTL.
-func (c *channel) purgeExpiredLocked(now time.Time) int {
+func (c *channel) purge_expired_locked(now time.Time) int {
 	ttl := c.cfg.TTL
 	if ttl <= 0 {
 		return 0
@@ -847,25 +847,25 @@ func (c *channel) purgeExpiredLocked(now time.Time) int {
 		expired++
 	}
 	if expired > 0 {
-		c.dropFrontLocked(expired)
+		c.drop_front_locked(expired)
 	}
 	return expired
 }
 
 // enforceRetentionLocked enforces MaxMessages by dropping the oldest tokens.
-func (c *channel) enforceRetentionLocked() {
+func (c *channel) enforce_retention_locked() {
 	if c.cfg.MaxMessages <= 0 {
 		return
 	}
-	if excess := c.countLocked() - c.cfg.MaxMessages; excess > 0 {
-		c.dropFrontLocked(excess)
+	if excess := c.count_locked() - c.cfg.MaxMessages; excess > 0 {
+		c.drop_front_locked(excess)
 	}
 }
 
 // trimBeforeLocked drops retained tokens with offset < beforeOffset and
 // returns how many were removed. LatestOffset is untouched.
-func (c *channel) trimBeforeLocked(beforeOffset uint64) int {
-	earliest, count := c.offsetsLocked()
+func (c *channel) trim_before_locked(beforeOffset uint64) int {
+	earliest, count := c.offsets_locked()
 	if count == 0 || beforeOffset <= earliest {
 		return 0
 	}
@@ -873,17 +873,17 @@ func (c *channel) trimBeforeLocked(beforeOffset uint64) int {
 	if remove > uint64(count) {
 		remove = uint64(count)
 	}
-	c.dropFrontLocked(int(remove))
+	c.drop_front_locked(int(remove))
 	return int(remove)
 }
 
 // dropFrontLocked removes the n oldest retained tokens, forgetting their
 // idempotency keys and releasing references to their payloads.
-func (c *channel) dropFrontLocked(n int) {
+func (c *channel) drop_front_locked(n int) {
 	if n <= 0 {
 		return
 	}
-	if count := c.countLocked(); n > count {
+	if count := c.count_locked(); n > count {
 		n = count
 	}
 	if n == 0 {
@@ -894,7 +894,7 @@ func (c *channel) dropFrontLocked(n int) {
 	for i := c.head; i < end; i++ {
 		token := c.tokens[i]
 		if token.IdempotencyKey != "" {
-			c.removeKeyLocked(token.IdempotencyKey, token.Offset)
+			c.remove_key_locked(token.IdempotencyKey, token.Offset)
 		}
 		// Zero the slot so trimmed payloads and metadata can be collected.
 		c.tokens[i] = Token{}
@@ -906,15 +906,15 @@ func (c *channel) dropFrontLocked(n int) {
 		c.head = 0
 		return
 	}
-	c.compactLocked()
+	c.compact_locked()
 }
 
 // clearLocked drops every retained token and all idempotency and
 // acknowledgement state while preserving the channel configuration and its
 // latest offset. It returns the number of dropped tokens.
-func (c *channel) clearLocked() int {
-	cleared := c.countLocked()
-	c.dropFrontLocked(cleared)
+func (c *channel) clear_locked() int {
+	cleared := c.count_locked()
+	c.drop_front_locked(cleared)
 	// dropFrontLocked only forgets keys that belong to dropped tokens. Reset
 	// both indexes wholesale so stale cap-evicted entries cannot resurrect an
 	// old offset after a clear.
@@ -927,7 +927,7 @@ func (c *channel) clearLocked() int {
 
 // compactLocked moves the live window back to the start of the backing array
 // once enough of the prefix has been consumed, amortising retention trimming.
-func (c *channel) compactLocked() {
+func (c *channel) compact_locked() {
 	const compactionThreshold = 64
 	if c.head < compactionThreshold || c.head*2 < len(c.tokens) {
 		return
@@ -942,7 +942,7 @@ func (c *channel) compactLocked() {
 
 // removeKeyLocked forgets key only if it still maps to the given offset; a
 // trimmed token must not delete a newer token's claim on the same key.
-func (c *channel) removeKeyLocked(key string, offset uint64) {
+func (c *channel) remove_key_locked(key string, offset uint64) {
 	entry, ok := c.keys[key]
 	if !ok || entry.offset != offset {
 		return
@@ -952,7 +952,7 @@ func (c *channel) removeKeyLocked(key string, offset uint64) {
 }
 
 // enforceIdempotencyCapLocked forgets the oldest idempotency keys beyond limit.
-func (c *channel) enforceIdempotencyCapLocked(limit int) {
+func (c *channel) enforce_idempotency_cap_locked(limit int) {
 	if limit <= 0 {
 		return
 	}
@@ -968,7 +968,7 @@ func (c *channel) enforceIdempotencyCapLocked(limit int) {
 }
 
 // enforceConsumerCapLocked evicts the oldest consumer ids beyond limit.
-func (c *channel) enforceConsumerCapLocked(limit int) {
+func (c *channel) enforce_consumer_cap_locked(limit int) {
 	if limit <= 0 {
 		return
 	}
@@ -983,8 +983,8 @@ func (c *channel) enforceConsumerCapLocked(limit int) {
 	}
 }
 
-// cloneBytes returns an independent copy of b; nil stays nil.
-func cloneBytes(b []byte) []byte {
+// clone_bytes returns an independent copy of b; nil stays nil.
+func clone_bytes(b []byte) []byte {
 	if b == nil {
 		return nil
 	}
@@ -993,8 +993,8 @@ func cloneBytes(b []byte) []byte {
 	return out
 }
 
-// cloneMetadata returns an independent copy of m; nil stays nil.
-func cloneMetadata(m map[string]string) map[string]string {
+// clone_metadata returns an independent copy of m; nil stays nil.
+func clone_metadata(m map[string]string) map[string]string {
 	if m == nil {
 		return nil
 	}

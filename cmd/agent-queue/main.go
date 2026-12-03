@@ -44,7 +44,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	logger := newLogger(cfg)
+	logger := new_logger(cfg)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -95,8 +95,8 @@ func run(args []string) error {
 	return srv.Run(ctx)
 }
 
-// newLogger builds the process logger from configuration.
-func newLogger(cfg config.Config) *slog.Logger {
+// new_logger builds the process logger from configuration.
+func new_logger(cfg config.Config) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: cfg.LogLevel}
 	var handler slog.Handler
 	if cfg.LogFormat == "json" {

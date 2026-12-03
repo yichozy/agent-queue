@@ -82,13 +82,13 @@ func New(st store.Store, cfg Config, logger *slog.Logger) *Service {
 	}
 	return &Service{
 		store:  st,
-		cfg:    normalizeConfig(cfg),
+		cfg:    normalize_config(cfg),
 		logger: logger,
 	}
 }
 
-// normalizeConfig fills in zero values with the package defaults.
-func normalizeConfig(cfg Config) Config {
+// normalize_config fills in zero values with the package defaults.
+func normalize_config(cfg Config) Config {
 	if cfg.HeartbeatInterval <= 0 {
 		cfg.HeartbeatInterval = DefaultHeartbeatInterval
 	}
@@ -109,7 +109,7 @@ func normalizeConfig(cfg Config) Config {
 
 // effectiveMaxBatch resolves a Subscribe request's max_batch into the batch size
 // actually used for the stream, within [1, cfg.MaxBatch].
-func (s *Service) effectiveMaxBatch(requested uint32) uint32 {
+func (s *Service) effective_max_batch(requested uint32) uint32 {
 	batch := requested
 	if batch == 0 {
 		batch = s.cfg.DefaultMaxBatch
@@ -118,7 +118,7 @@ func (s *Service) effectiveMaxBatch(requested uint32) uint32 {
 		batch = s.cfg.MaxBatch
 	}
 	if batch == 0 {
-		// normalizeConfig guarantees cfg.MaxBatch >= 1; this only protects
+		// normalize_config guarantees cfg.MaxBatch >= 1; this only protects
 		// against a Service constructed without New.
 		batch = 1
 	}
@@ -136,15 +136,15 @@ func (s *Service) Publish(ctx context.Context, req *v1.PublishRequest) (*v1.Publ
 	if token == nil {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "token is required")
 	}
-	if err := s.validateTokenInput("token", token); err != nil {
+	if err := s.validate_token_input("token", token); err != nil {
 		return nil, err
 	}
-	results, err := s.store.Append(ctx, channel, []store.TokenInput{toStoreTokenInput(token)})
+	results, err := s.store.Append(ctx, channel, []store.TokenInput{to_store_token_input(token)})
 	if err != nil {
-		return nil, s.mapStoreError("Append", err)
+		return nil, s.map_store_error("Append", err)
 	}
 	if len(results) != 1 {
-		return nil, s.internalError("Append", fmt.Errorf("store returned %d results for 1 input", len(results)))
+		return nil, s.internal_error("Append", fmt.Errorf("store returned %d results for 1 input", len(results)))
 	}
 	return &v1.PublishResponse{
 		Offset:    results[0].Offset,
@@ -168,17 +168,17 @@ func (s *Service) PublishBatch(ctx context.Context, req *v1.PublishBatchRequest)
 	}
 	storeInputs := make([]store.TokenInput, len(inputs))
 	for i, input := range inputs {
-		if err := s.validateTokenInput(fmt.Sprintf("token %d", i), input); err != nil {
+		if err := s.validate_token_input(fmt.Sprintf("token %d", i), input); err != nil {
 			return nil, err
 		}
-		storeInputs[i] = toStoreTokenInput(input)
+		storeInputs[i] = to_store_token_input(input)
 	}
 	results, err := s.store.Append(ctx, channel, storeInputs)
 	if err != nil {
-		return nil, s.mapStoreError("Append", err)
+		return nil, s.map_store_error("Append", err)
 	}
 	if len(results) != len(inputs) {
-		return nil, s.internalError("Append", fmt.Errorf("store returned %d results for %d inputs", len(results), len(inputs)))
+		return nil, s.internal_error("Append", fmt.Errorf("store returned %d results for %d inputs", len(results), len(inputs)))
 	}
 	offsets := make([]uint64, len(results))
 	duplicates := uint32(0)
@@ -208,7 +208,7 @@ func (s *Service) Ack(ctx context.Context, req *v1.AckRequest) (*v1.AckResponse,
 	}
 	acked, err := s.store.Ack(ctx, channel, req.GetConsumerId(), req.GetOffset())
 	if err != nil {
-		return nil, s.mapStoreError("Ack", err)
+		return nil, s.map_store_error("Ack", err)
 	}
 	return &v1.AckResponse{AckedOffset: acked}, nil
 }
@@ -219,20 +219,20 @@ func (s *Service) CreateChannel(ctx context.Context, req *v1.CreateChannelReques
 	if err := store.ValidateChannelName(channel); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
 	}
-	cfg, err := s.channelConfig(req.GetConfig())
+	cfg, err := s.channel_config(req.GetConfig())
 	if err != nil {
 		return nil, err
 	}
 	info, err := s.store.CreateChannel(ctx, channel, cfg)
 	if err != nil {
-		return nil, s.mapStoreError("CreateChannel", err)
+		return nil, s.map_store_error("CreateChannel", err)
 	}
-	return &v1.CreateChannelResponse{Channel: channelDescription(info)}, nil
+	return &v1.CreateChannelResponse{Channel: channel_description(info)}, nil
 }
 
 // channelConfig validates a wire retention policy and converts it to a store
 // config. A nil requested policy yields the server's default policy.
-func (s *Service) channelConfig(requested *v1.ChannelConfig) (store.ChannelConfig, error) {
+func (s *Service) channel_config(requested *v1.ChannelConfig) (store.ChannelConfig, error) {
 	cfg := s.cfg.DefaultChannelConfig
 	if requested == nil {
 		return cfg, nil
@@ -260,20 +260,20 @@ func (s *Service) DescribeChannel(ctx context.Context, req *v1.DescribeChannelRe
 	}
 	info, err := s.store.Info(ctx, channel)
 	if err != nil {
-		return nil, s.mapStoreError("Info", err)
+		return nil, s.map_store_error("Info", err)
 	}
-	return &v1.DescribeChannelResponse{Channel: channelDescription(info)}, nil
+	return &v1.DescribeChannelResponse{Channel: channel_description(info)}, nil
 }
 
 // ListChannels lists all live channels.
 func (s *Service) ListChannels(ctx context.Context, _ *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error) {
 	infos, err := s.store.List(ctx)
 	if err != nil {
-		return nil, s.mapStoreError("List", err)
+		return nil, s.map_store_error("List", err)
 	}
 	channels := make([]*v1.ChannelDescription, len(infos))
 	for i, info := range infos {
-		channels[i] = channelDescription(info)
+		channels[i] = channel_description(info)
 	}
 	return &v1.ListChannelsResponse{Channels: channels}, nil
 }
@@ -286,7 +286,7 @@ func (s *Service) Trim(ctx context.Context, req *v1.TrimRequest) (*v1.TrimRespon
 	}
 	earliest, removed, err := s.store.Trim(ctx, channel, req.GetBeforeOffset())
 	if err != nil {
-		return nil, s.mapStoreError("Trim", err)
+		return nil, s.map_store_error("Trim", err)
 	}
 	return &v1.TrimResponse{
 		EarliestOffset: earliest,
@@ -304,7 +304,7 @@ func (s *Service) ClearChannel(ctx context.Context, req *v1.ClearChannelRequest)
 	}
 	result, err := s.store.ClearChannel(ctx, channel)
 	if err != nil {
-		return nil, s.mapStoreError("ClearChannel", err)
+		return nil, s.map_store_error("ClearChannel", err)
 	}
 	return &v1.ClearChannelResponse{
 		Cleared:        uint32(result.Cleared),
@@ -323,7 +323,7 @@ func (s *Service) ResetChannel(ctx context.Context, req *v1.ResetChannelRequest)
 	}
 	var cfg *store.ChannelConfig
 	if req.GetConfig() != nil {
-		converted, err := s.channelConfig(req.GetConfig())
+		converted, err := s.channel_config(req.GetConfig())
 		if err != nil {
 			return nil, err
 		}
@@ -331,14 +331,14 @@ func (s *Service) ResetChannel(ctx context.Context, req *v1.ResetChannelRequest)
 	}
 	info, err := s.store.ResetChannel(ctx, channel, cfg)
 	if err != nil {
-		return nil, s.mapStoreError("ResetChannel", err)
+		return nil, s.map_store_error("ResetChannel", err)
 	}
-	return &v1.ResetChannelResponse{Channel: channelDescription(info)}, nil
+	return &v1.ResetChannelResponse{Channel: channel_description(info)}, nil
 }
 
 // validateTokenInput enforces the token size limits shared by Publish and
 // PublishBatch. label identifies the token in error messages.
-func (s *Service) validateTokenInput(label string, token *v1.TokenInput) error {
+func (s *Service) validate_token_input(label string, token *v1.TokenInput) error {
 	if token == nil {
 		return connect.Errorf(connect.CodeInvalidArgument, "%s is required", label)
 	}
@@ -371,7 +371,7 @@ func (s *Service) validateTokenInput(label string, token *v1.TokenInput) error {
 // mapStoreError converts a store error to a Connect error. Already-mapped
 // errors are returned unchanged. Unknown errors are logged and hidden behind a
 // generic internal error.
-func (s *Service) mapStoreError(op string, err error) error {
+func (s *Service) map_store_error(op string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -393,19 +393,19 @@ func (s *Service) mapStoreError(op string, err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return connect.NewError(connect.CodeDeadlineExceeded, err.Error()).WithCause(err)
 	}
-	return s.internalError(op, err)
+	return s.internal_error(op, err)
 }
 
 // internalError reports an unexpected failure, logs it locally, and returns a
 // generic error so implementation details never reach the wire.
-func (s *Service) internalError(op string, err error) error {
+func (s *Service) internal_error(op string, err error) error {
 	s.logger.Error("queue: unexpected failure", "op", op, "error", err)
 	return connect.NewError(connect.CodeInternal, "internal storage error").WithCause(err)
 }
 
-// toStoreTokenInput converts a protobuf token input into its store form. The
+// to_store_token_input converts a protobuf token input into its store form. The
 // store copies payloads and metadata, so the protobuf buffers can be reused.
-func toStoreTokenInput(token *v1.TokenInput) store.TokenInput {
+func to_store_token_input(token *v1.TokenInput) store.TokenInput {
 	return store.TokenInput{
 		Payload:        token.GetPayload(),
 		IdempotencyKey: token.GetIdempotencyKey(),
@@ -413,33 +413,33 @@ func toStoreTokenInput(token *v1.TokenInput) store.TokenInput {
 	}
 }
 
-// channelDescription converts a store channel snapshot into its protobuf form.
-func channelDescription(info store.ChannelInfo) *v1.ChannelDescription {
+// channel_description converts a store channel snapshot into its protobuf form.
+func channel_description(info store.ChannelInfo) *v1.ChannelDescription {
 	return &v1.ChannelDescription{
 		Channel:        info.Name,
 		EarliestOffset: info.EarliestOffset,
 		LatestOffset:   info.LatestOffset,
-		Count:          countToUint64(info.Count),
+		Count:          count_to_uint64(info.Count),
 		CreatedAt:      timestamppb.New(info.CreatedAt),
 		Config: &v1.ChannelConfig{
 			MaxMessages: uint32(info.Config.MaxMessages),
 			TtlSeconds:  int64(info.Config.TTL / time.Second),
 		},
-		ConsumerCount: countToUint32(info.ConsumerCount),
+		ConsumerCount: count_to_uint32(info.ConsumerCount),
 	}
 }
 
-// countToUint64 defensively converts a non-negative count, never wrapping on
+// count_to_uint64 defensively converts a non-negative count, never wrapping on
 // unexpected negative store values.
-func countToUint64(count int) uint64 {
+func count_to_uint64(count int) uint64 {
 	if count < 0 {
 		return 0
 	}
 	return uint64(count)
 }
 
-// countToUint32 defensively converts a non-negative count.
-func countToUint32(count int) uint32 {
+// count_to_uint32 defensively converts a non-negative count.
+func count_to_uint32(count int) uint32 {
 	if count < 0 {
 		return 0
 	}

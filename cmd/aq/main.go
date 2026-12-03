@@ -39,9 +39,9 @@ func main() {
 // run dispatches args to a subcommand and returns the process exit code: 0 on
 // success, 1 on a runtime error, 2 on a usage error.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	root := newFlagSet("aq", stderr)
+	root := new_flag_set("aq", stderr)
 	addr := root.String("addr", defaultAddr, "queue server base URL")
-	root.Usage = func() { printRootUsage(root.Output()) }
+	root.Usage = func() { print_root_usage(root.Output()) }
 
 	if err := root.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -51,43 +51,43 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	rest := root.Args()
 	if len(rest) == 0 {
-		printRootUsage(stderr)
+		print_root_usage(stderr)
 		return 2
 	}
 
 	command, commandArgs := rest[0], rest[1:]
 	switch command {
 	case "publish":
-		return cmdPublish(commandArgs, *addr, stdin, stdout, stderr)
+		return cmd_publish(commandArgs, *addr, stdin, stdout, stderr)
 	case "subscribe":
-		return cmdSubscribe(commandArgs, *addr, stdout, stderr)
+		return cmd_subscribe(commandArgs, *addr, stdout, stderr)
 	case "ack":
-		return cmdAck(commandArgs, *addr, stdout, stderr)
+		return cmd_ack(commandArgs, *addr, stdout, stderr)
 	case "describe":
-		return cmdDescribe(commandArgs, *addr, stdout, stderr)
+		return cmd_describe(commandArgs, *addr, stdout, stderr)
 	case "list":
-		return cmdList(commandArgs, *addr, stdout, stderr)
+		return cmd_list(commandArgs, *addr, stdout, stderr)
 	case "create":
-		return cmdCreate(commandArgs, *addr, stdout, stderr)
+		return cmd_create(commandArgs, *addr, stdout, stderr)
 	case "trim":
-		return cmdTrim(commandArgs, *addr, stdout, stderr)
+		return cmd_trim(commandArgs, *addr, stdout, stderr)
 	case "clear":
-		return cmdClear(commandArgs, *addr, stdout, stderr)
+		return cmd_clear(commandArgs, *addr, stdout, stderr)
 	case "reset":
-		return cmdReset(commandArgs, *addr, stdout, stderr)
+		return cmd_reset(commandArgs, *addr, stdout, stderr)
 	case "ping":
-		return cmdPing(commandArgs, *addr, stdout, stderr)
+		return cmd_ping(commandArgs, *addr, stdout, stderr)
 	case "help":
-		printRootUsage(root.Output())
+		print_root_usage(root.Output())
 		return 0
 	default:
 		fmt.Fprintf(stderr, "aq: unknown command %q\n\n", command)
-		printRootUsage(stderr)
+		print_root_usage(stderr)
 		return 2
 	}
 }
 
-func printRootUsage(w io.Writer) {
+func print_root_usage(w io.Writer) {
 	fmt.Fprint(w, `aq is a command-line client for the agent-queue server.
 
 Usage:
@@ -114,15 +114,15 @@ Run "aq <command> --help" for the flags of a command.
 
 // --- global helpers ------------------------------------------------------
 
-func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+func new_flag_set(name string, stderr io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	return fs
 }
 
-// parseFlags parses args and reports the run() exit code and whether parsing
+// parse_flags parses args and reports the run() exit code and whether parsing
 // succeeded. --help returns code 0 without running the command.
-func parseFlags(fs *flag.FlagSet, args []string) (code int, ok bool) {
+func parse_flags(fs *flag.FlagSet, args []string) (code int, ok bool) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0, false
@@ -137,7 +137,7 @@ func parseFlags(fs *flag.FlagSet, args []string) (code int, ok bool) {
 	return 0, true
 }
 
-func usageError(fs *flag.FlagSet, format string, args ...any) int {
+func usage_error(fs *flag.FlagSet, format string, args ...any) int {
 	fmt.Fprintf(fs.Output(), "aq: "+format+"\n\n", args...)
 	fs.Usage()
 	return 2
@@ -148,12 +148,12 @@ func fail(stderr io.Writer, format string, args ...any) int {
 	return 1
 }
 
-// signalContext returns a context canceled by Ctrl-C or SIGTERM.
-func signalContext() (context.Context, context.CancelFunc) {
+// signal_context returns a context canceled by Ctrl-C or SIGTERM.
+func signal_context() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-func newServiceClient(addr string) v1connect.QueueServiceClient {
+func new_service_client(addr string) v1connect.QueueServiceClient {
 	return client.Dial(http.DefaultClient, addr)
 }
 
@@ -188,7 +188,7 @@ func (m *metadataFlag) Set(value string) error {
 	return nil
 }
 
-func (m metadataFlag) toMap() map[string]string {
+func (m metadataFlag) to_map() map[string]string {
 	if len(m) == 0 {
 		return nil
 	}
@@ -201,8 +201,8 @@ func (m metadataFlag) toMap() map[string]string {
 
 // --- publish -------------------------------------------------------------
 
-func cmdPublish(args []string, rootAddr string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq publish", stderr)
+func cmd_publish(args []string, rootAddr string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq publish", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	text := fs.String("text", "", "single token payload; when unset, every line of stdin becomes one token")
@@ -225,14 +225,14 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	if *channel == "" {
-		return usageError(fs, "publish: --channel is required")
+		return usage_error(fs, "publish: --channel is required")
 	}
 
-	tokens, err := collectPublishInputs(fs, *text, *idempotencyKey, metadata.toMap(), stdin)
+	tokens, err := collect_publish_inputs(fs, *text, *idempotencyKey, metadata.to_map(), stdin)
 	if err != nil {
 		return fail(stderr, "publish: %v", err)
 	}
@@ -241,9 +241,9 @@ Flags:
 		return 0
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	svc := newServiceClient(*addr)
+	svc := new_service_client(*addr)
 	for _, token := range tokens {
 		resp, err := svc.Publish(ctx, &v1.PublishRequest{Channel: *channel, Token: token})
 		if err != nil {
@@ -257,8 +257,8 @@ Flags:
 	return 0
 }
 
-// collectPublishInputs turns --text or stdin lines into token inputs.
-func collectPublishInputs(fs *flag.FlagSet, text, idempotencyKey string, metadata map[string]string, stdin io.Reader) ([]*v1.TokenInput, error) {
+// collect_publish_inputs turns --text or stdin lines into token inputs.
+func collect_publish_inputs(fs *flag.FlagSet, text, idempotencyKey string, metadata map[string]string, stdin io.Reader) ([]*v1.TokenInput, error) {
 	textSet := false
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "text" {
@@ -273,7 +273,7 @@ func collectPublishInputs(fs *flag.FlagSet, text, idempotencyKey string, metadat
 		}}, nil
 	}
 
-	lines, err := readLines(stdin)
+	lines, err := read_lines(stdin)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +291,7 @@ func collectPublishInputs(fs *flag.FlagSet, text, idempotencyKey string, metadat
 	return tokens, nil
 }
 
-func readLines(r io.Reader) ([]string, error) {
+func read_lines(r io.Reader) ([]string, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var lines []string
@@ -306,8 +306,8 @@ func readLines(r io.Reader) ([]string, error) {
 
 // --- subscribe -----------------------------------------------------------
 
-func cmdSubscribe(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq subscribe", stderr)
+func cmd_subscribe(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq subscribe", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	consumerID := fs.String("consumer-id", "", "stable consumer id; enables acknowledgement and server-side resume")
@@ -333,17 +333,17 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	if *channel == "" {
-		return usageError(fs, "subscribe: --channel is required")
+		return usage_error(fs, "subscribe: --channel is required")
 	}
 	if *dropAfter < 0 {
-		return usageError(fs, "subscribe: --drop-after must not be negative")
+		return usage_error(fs, "subscribe: --drop-after must not be negative")
 	}
 	if *maxBatch > math.MaxUint32 {
-		return usageError(fs, "subscribe: --max-batch is too large")
+		return usage_error(fs, "subscribe: --max-batch is too large")
 	}
 
 	cfg := client.Config{
@@ -368,8 +368,8 @@ Flags:
 		},
 	}
 
-	subscriber := client.NewSubscriber(client.NewAPI(newServiceClient(*addr)), cfg)
-	ctx, stop := signalContext()
+	subscriber := client.NewSubscriber(client.NewAPI(new_service_client(*addr)), cfg)
+	ctx, stop := signal_context()
 	defer stop()
 
 	fmt.Fprintf(stderr, "subscribing: channel=%s consumer_id=%s from=%d\n", *channel, *consumerID, *from)
@@ -399,8 +399,8 @@ Flags:
 
 // --- ack -----------------------------------------------------------------
 
-func cmdAck(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq ack", stderr)
+func cmd_ack(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq ack", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	consumerID := fs.String("consumer-id", "", "consumer id (required)")
@@ -416,21 +416,21 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	switch {
 	case *channel == "":
-		return usageError(fs, "ack: --channel is required")
+		return usage_error(fs, "ack: --channel is required")
 	case *consumerID == "":
-		return usageError(fs, "ack: --consumer-id is required")
+		return usage_error(fs, "ack: --consumer-id is required")
 	case *offset == 0:
-		return usageError(fs, "ack: --offset is required and must be greater than 0")
+		return usage_error(fs, "ack: --offset is required and must be greater than 0")
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).Ack(ctx, &v1.AckRequest{
+	resp, err := new_service_client(*addr).Ack(ctx, &v1.AckRequest{
 		Channel:    *channel,
 		ConsumerId: *consumerID,
 		Offset:     *offset,
@@ -444,8 +444,8 @@ Flags:
 
 // --- describe ------------------------------------------------------------
 
-func cmdDescribe(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq describe", stderr)
+func cmd_describe(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq describe", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	fs.Usage = func() {
@@ -458,27 +458,27 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	if *channel == "" {
-		return usageError(fs, "describe: --channel is required")
+		return usage_error(fs, "describe: --channel is required")
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).DescribeChannel(ctx, &v1.DescribeChannelRequest{Channel: *channel})
+	resp, err := new_service_client(*addr).DescribeChannel(ctx, &v1.DescribeChannelRequest{Channel: *channel})
 	if err != nil {
 		return fail(stderr, "describe: %v", err)
 	}
-	printChannel(stdout, resp.GetChannel())
+	print_channel(stdout, resp.GetChannel())
 	return 0
 }
 
 // --- list ----------------------------------------------------------------
 
-func cmdList(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq list", stderr)
+func cmd_list(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq list", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), `Usage:
@@ -490,13 +490,13 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).ListChannels(ctx, &v1.ListChannelsRequest{})
+	resp, err := new_service_client(*addr).ListChannels(ctx, &v1.ListChannelsRequest{})
 	if err != nil {
 		return fail(stderr, "list: %v", err)
 	}
@@ -517,7 +517,7 @@ Flags:
 			channel.GetCount(),
 			channel.GetConsumerCount(),
 			cfg.GetMaxMessages(),
-			formatTTL(cfg.GetTtlSeconds()),
+			format_ttl(cfg.GetTtlSeconds()),
 		)
 	}
 	if err := table.Flush(); err != nil {
@@ -528,8 +528,8 @@ Flags:
 
 // --- create --------------------------------------------------------------
 
-func cmdCreate(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq create", stderr)
+func cmd_create(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq create", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	maxMessages := fs.Uint64("max-messages", 0, "maximum retained tokens (0 = server default, unlimited on the server)")
@@ -545,18 +545,18 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	switch {
 	case *channel == "":
-		return usageError(fs, "create: --channel is required")
+		return usage_error(fs, "create: --channel is required")
 	case *ttl < 0:
-		return usageError(fs, "create: --ttl must not be negative")
+		return usage_error(fs, "create: --ttl must not be negative")
 	case *ttl > 0 && *ttl < time.Second:
-		return usageError(fs, "create: --ttl must be at least 1s")
+		return usage_error(fs, "create: --ttl must be at least 1s")
 	case *maxMessages > math.MaxUint32:
-		return usageError(fs, "create: --max-messages is too large")
+		return usage_error(fs, "create: --max-messages is too large")
 	}
 
 	req := &v1.CreateChannelRequest{Channel: *channel}
@@ -567,20 +567,20 @@ Flags:
 		}
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).CreateChannel(ctx, req)
+	resp, err := new_service_client(*addr).CreateChannel(ctx, req)
 	if err != nil {
 		return fail(stderr, "create: %v", err)
 	}
-	printChannel(stdout, resp.GetChannel())
+	print_channel(stdout, resp.GetChannel())
 	return 0
 }
 
 // --- trim ----------------------------------------------------------------
 
-func cmdTrim(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq trim", stderr)
+func cmd_trim(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq trim", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	before := fs.Uint64("before", 0, "drop retained tokens with offset < N (required, > 0)")
@@ -595,19 +595,19 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	switch {
 	case *channel == "":
-		return usageError(fs, "trim: --channel is required")
+		return usage_error(fs, "trim: --channel is required")
 	case *before == 0:
-		return usageError(fs, "trim: --before is required and must be greater than 0")
+		return usage_error(fs, "trim: --before is required and must be greater than 0")
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).Trim(ctx, &v1.TrimRequest{Channel: *channel, BeforeOffset: *before})
+	resp, err := new_service_client(*addr).Trim(ctx, &v1.TrimRequest{Channel: *channel, BeforeOffset: *before})
 	if err != nil {
 		return fail(stderr, "trim: %v", err)
 	}
@@ -618,8 +618,8 @@ Flags:
 
 // --- clear ----------------------------------------------------------------
 
-func cmdClear(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq clear", stderr)
+func cmd_clear(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq clear", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	fs.Usage = func() {
@@ -634,16 +634,16 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	if *channel == "" {
-		return usageError(fs, "clear: --channel is required")
+		return usage_error(fs, "clear: --channel is required")
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).ClearChannel(ctx, &v1.ClearChannelRequest{Channel: *channel})
+	resp, err := new_service_client(*addr).ClearChannel(ctx, &v1.ClearChannelRequest{Channel: *channel})
 	if err != nil {
 		return fail(stderr, "clear: %v", err)
 	}
@@ -655,8 +655,8 @@ Flags:
 
 // --- reset ----------------------------------------------------------------
 
-func cmdReset(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq reset", stderr)
+func cmd_reset(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq reset", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	channel := fs.String("channel", "", "channel name (required)")
 	maxMessages := fs.Uint64("max-messages", 0, "new maximum retained tokens (0 = unlimited); omitted keeps the current policy")
@@ -674,18 +674,18 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 	switch {
 	case *channel == "":
-		return usageError(fs, "reset: --channel is required")
+		return usage_error(fs, "reset: --channel is required")
 	case *ttl < 0:
-		return usageError(fs, "reset: --ttl must not be negative")
+		return usage_error(fs, "reset: --ttl must not be negative")
 	case *ttl > 0 && *ttl < time.Second:
-		return usageError(fs, "reset: --ttl must be at least 1s")
+		return usage_error(fs, "reset: --ttl must be at least 1s")
 	case *maxMessages > math.MaxUint32:
-		return usageError(fs, "reset: --max-messages is too large")
+		return usage_error(fs, "reset: --max-messages is too large")
 	}
 
 	configSet := false
@@ -702,23 +702,23 @@ Flags:
 		}
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
-	resp, err := newServiceClient(*addr).ResetChannel(ctx, req)
+	resp, err := new_service_client(*addr).ResetChannel(ctx, req)
 	if err != nil {
 		return fail(stderr, "reset: %v", err)
 	}
-	printChannel(stdout, resp.GetChannel())
+	print_channel(stdout, resp.GetChannel())
 	return 0
 }
 
 // --- ping -----------------------------------------------------------------
 
-// cmdPing checks the server's /healthz endpoint. It is intentionally simple so
+// cmd_ping checks the server's /healthz endpoint. It is intentionally simple so
 // it can be used as a container health check (the runtime image is distroless
 // and has no shell or curl).
-func cmdPing(args []string, rootAddr string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("aq ping", stderr)
+func cmd_ping(args []string, rootAddr string, stdout, stderr io.Writer) int {
+	fs := new_flag_set("aq ping", stderr)
 	addr := fs.String("addr", rootAddr, "queue server base URL")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), `Usage:
@@ -731,11 +731,11 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	if code, ok := parseFlags(fs, args); !ok {
+	if code, ok := parse_flags(fs, args); !ok {
 		return code
 	}
 
-	ctx, stop := signalContext()
+	ctx, stop := signal_context()
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -766,26 +766,26 @@ Flags:
 
 // --- shared output -------------------------------------------------------
 
-func printChannel(w io.Writer, channel *v1.ChannelDescription) {
+func print_channel(w io.Writer, channel *v1.ChannelDescription) {
 	cfg := channel.GetConfig()
 	fmt.Fprintf(w, "channel: %s\n", channel.GetChannel())
 	fmt.Fprintf(w, "earliest_offset: %d\n", channel.GetEarliestOffset())
 	fmt.Fprintf(w, "latest_offset: %d\n", channel.GetLatestOffset())
 	fmt.Fprintf(w, "count: %d\n", channel.GetCount())
-	fmt.Fprintf(w, "created_at: %s\n", formatTimestamp(channel.GetCreatedAt()))
+	fmt.Fprintf(w, "created_at: %s\n", format_timestamp(channel.GetCreatedAt()))
 	fmt.Fprintf(w, "consumer_count: %d\n", channel.GetConsumerCount())
 	fmt.Fprintf(w, "max_messages: %d\n", cfg.GetMaxMessages())
-	fmt.Fprintf(w, "ttl: %s\n", formatTTL(cfg.GetTtlSeconds()))
+	fmt.Fprintf(w, "ttl: %s\n", format_ttl(cfg.GetTtlSeconds()))
 }
 
-func formatTimestamp(ts *timestamppb.Timestamp) string {
+func format_timestamp(ts *timestamppb.Timestamp) string {
 	if ts == nil {
 		return "unknown"
 	}
 	return ts.AsTime().UTC().Format(time.RFC3339)
 }
 
-func formatTTL(seconds int64) string {
+func format_ttl(seconds int64) string {
 	if seconds <= 0 {
 		return "none"
 	}

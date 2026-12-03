@@ -144,29 +144,29 @@ func load(args []string, getenv func(string) string, output io.Writer) (Config, 
 	cfg := Config{
 		Listen:               strings.TrimSpace(fs.Lookup("listen").Value.String()),
 		LogFormat:            strings.ToLower(strings.TrimSpace(fs.Lookup("log-format").Value.String())),
-		HeartbeatInterval:    durationFlag(fs, "heartbeat-interval"),
-		DefaultMaxMessages:   intFlag(fs, "default-max-messages"),
-		DefaultChannelTTL:    durationFlag(fs, "default-ttl"),
-		MaxPayloadBytes:      intFlag(fs, "max-payload-bytes"),
-		MaxBatchTokens:       intFlag(fs, "max-batch-tokens"),
-		CORSAllowCredentials: boolFlag(fs, "cors-allow-credentials"),
-		ShutdownTimeout:      durationFlag(fs, "shutdown-timeout"),
-		ReadHeaderTimeout:    durationFlag(fs, "read-header-timeout"),
+		HeartbeatInterval:    duration_flag(fs, "heartbeat-interval"),
+		DefaultMaxMessages:   int_flag(fs, "default-max-messages"),
+		DefaultChannelTTL:    duration_flag(fs, "default-ttl"),
+		MaxPayloadBytes:      int_flag(fs, "max-payload-bytes"),
+		MaxBatchTokens:       int_flag(fs, "max-batch-tokens"),
+		CORSAllowCredentials: bool_flag(fs, "cors-allow-credentials"),
+		ShutdownTimeout:      duration_flag(fs, "shutdown-timeout"),
+		ReadHeaderTimeout:    duration_flag(fs, "read-header-timeout"),
 	}
 	var err error
 	logLevelText := strings.TrimSpace(fs.Lookup("log-level").Value.String())
-	if cfg.LogLevel, err = parseLogLevel(logLevelText); err != nil {
+	if cfg.LogLevel, err = parse_log_level(logLevelText); err != nil {
 		return Config{}, err
 	}
-	cfg.DefaultMaxBatch, err = uint32Flag(fs, "default-max-batch")
+	cfg.DefaultMaxBatch, err = uint32_flag(fs, "default-max-batch")
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.MaxBatch, err = uint32Flag(fs, "max-batch")
+	cfg.MaxBatch, err = uint32_flag(fs, "max-batch")
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.CORSOrigins = splitOrigins(fs.Lookup("cors-origins").Value.String())
+	cfg.CORSOrigins = split_origins(fs.Lookup("cors-origins").Value.String())
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -198,13 +198,13 @@ func (c Config) validate() error {
 	case c.ReadHeaderTimeout <= 0 || c.ReadHeaderTimeout > maxReadHeaderTimeout:
 		return fmt.Errorf("read-header-timeout must be between 0 and %s, got %s", maxReadHeaderTimeout, c.ReadHeaderTimeout)
 	}
-	if c.CORSAllowCredentials && containsString(c.CORSOrigins, "*") {
+	if c.CORSAllowCredentials && contains_string(c.CORSOrigins, "*") {
 		return errors.New("cors-allow-credentials cannot be combined with the wildcard origin \"*\"")
 	}
 	return nil
 }
 
-func containsString(values []string, want string) bool {
+func contains_string(values []string, want string) bool {
 	for _, v := range values {
 		if v == want {
 			return true
@@ -213,7 +213,7 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-func splitOrigins(raw string) []string {
+func split_origins(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil
@@ -228,7 +228,7 @@ func splitOrigins(raw string) []string {
 	return origins
 }
 
-func parseLogLevel(raw string) (slog.Level, error) {
+func parse_log_level(raw string) (slog.Level, error) {
 	if raw == "" {
 		return slog.LevelInfo, nil
 	}
@@ -241,22 +241,22 @@ func parseLogLevel(raw string) (slog.Level, error) {
 
 // Flag value helpers: flag.FlagSet does not expose typed values, so read them
 // back from the registered flags after Parse.
-func durationFlag(fs *flag.FlagSet, name string) time.Duration {
+func duration_flag(fs *flag.FlagSet, name string) time.Duration {
 	v, _ := time.ParseDuration(fs.Lookup(name).Value.String())
 	return v
 }
 
-func intFlag(fs *flag.FlagSet, name string) int {
+func int_flag(fs *flag.FlagSet, name string) int {
 	v, _ := strconv.Atoi(fs.Lookup(name).Value.String())
 	return v
 }
 
-func boolFlag(fs *flag.FlagSet, name string) bool {
+func bool_flag(fs *flag.FlagSet, name string) bool {
 	v, _ := strconv.ParseBool(fs.Lookup(name).Value.String())
 	return v
 }
 
-func uint32Flag(fs *flag.FlagSet, name string) (uint32, error) {
+func uint32_flag(fs *flag.FlagSet, name string) (uint32, error) {
 	raw := fs.Lookup(name).Value.String()
 	v, err := strconv.ParseUint(raw, 10, 32)
 	if err != nil {

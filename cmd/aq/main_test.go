@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// runCLI invokes run with captured output.
-func runCLI(t *testing.T, args []string, stdin string) (code int, stdout, stderr string) {
+// run_cli invokes run with captured output.
+func run_cli(t *testing.T, args []string, stdin string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code = run(args, strings.NewReader(stdin), &out, &errOut)
@@ -18,7 +18,7 @@ func runCLI(t *testing.T, args []string, stdin string) (code int, stdout, stderr
 }
 
 func TestRootHelpListsSubcommands(t *testing.T) {
-	code, stdout, stderr := runCLI(t, []string{"--help"}, "")
+	code, stdout, stderr := run_cli(t, []string{"--help"}, "")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
@@ -34,7 +34,7 @@ func TestSubcommandHelp(t *testing.T) {
 	commands := []string{"publish", "subscribe", "ack", "describe", "list", "create", "trim", "clear", "reset", "ping"}
 	for _, command := range commands {
 		t.Run(command, func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, []string{command, "--help"}, "")
+			code, stdout, stderr := run_cli(t, []string{command, "--help"}, "")
 			if code != 0 {
 				t.Fatalf("exit code = %d, want 0", code)
 			}
@@ -50,7 +50,7 @@ func TestSubcommandHelp(t *testing.T) {
 }
 
 func TestGlobalAddrFlagBeforeSubcommand(t *testing.T) {
-	code, _, _ := runCLI(t, []string{"--addr", "http://127.0.0.1:1", "trim", "--help"}, "")
+	code, _, _ := run_cli(t, []string{"--addr", "http://127.0.0.1:1", "trim", "--help"}, "")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
@@ -81,7 +81,7 @@ func TestUsageErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, tc.args, tc.stdin)
+			code, stdout, stderr := run_cli(t, tc.args, tc.stdin)
 			if code != 2 {
 				t.Fatalf("exit code = %d, want 2", code)
 			}
@@ -96,7 +96,7 @@ func TestUsageErrors(t *testing.T) {
 // Multi-line stdin with a single --idempotency-key must be rejected before any
 // network traffic is attempted.
 func TestPublishRejectsMultiLineWithIdempotencyKey(t *testing.T) {
-	code, _, stderr := runCLI(t, []string{
+	code, _, stderr := run_cli(t, []string{
 		"publish", "--channel", "c", "--idempotency-key", "k",
 	}, "one\ntwo\n")
 	if code != 1 {
@@ -109,7 +109,7 @@ func TestPublishRejectsMultiLineWithIdempotencyKey(t *testing.T) {
 
 // Empty stdin without --text publishes nothing and needs no server.
 func TestPublishEmptyStdinIsNoOp(t *testing.T) {
-	code, _, stderr := runCLI(t, []string{"publish", "--channel", "c"}, "")
+	code, _, stderr := run_cli(t, []string{"publish", "--channel", "c"}, "")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
@@ -129,7 +129,7 @@ func TestParseMetadataFlag(t *testing.T) {
 	if got, want := metadata.String(), "a=1,b=2=3"; got != want {
 		t.Fatalf("metadata String() = %q, want %q", got, want)
 	}
-	if got := metadata.toMap()["b"]; got != "2=3" {
+	if got := metadata.to_map()["b"]; got != "2=3" {
 		t.Fatalf("metadata[b] = %q, want %q", got, "2=3")
 	}
 	if err := metadata.Set("missing-equals"); err == nil {
@@ -149,7 +149,7 @@ func TestPing(t *testing.T) {
 		}))
 		defer server.Close()
 
-		code, stdout, stderr := runCLI(t, []string{"ping", "--addr", server.URL}, "")
+		code, stdout, stderr := run_cli(t, []string{"ping", "--addr", server.URL}, "")
 		if code != 0 {
 			t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
 		}
@@ -165,7 +165,7 @@ func TestPing(t *testing.T) {
 		}))
 		defer server.Close()
 
-		code, _, stderr := runCLI(t, []string{"ping", "--addr", server.URL}, "")
+		code, _, stderr := run_cli(t, []string{"ping", "--addr", server.URL}, "")
 		if code != 1 {
 			t.Fatalf("exit code = %d, want 1", code)
 		}
@@ -175,7 +175,7 @@ func TestPing(t *testing.T) {
 	})
 
 	t.Run("unreachable", func(t *testing.T) {
-		code, _, stderr := runCLI(t, []string{"ping", "--addr", "http://127.0.0.1:1"}, "")
+		code, _, stderr := run_cli(t, []string{"ping", "--addr", "http://127.0.0.1:1"}, "")
 		if code != 1 {
 			t.Fatalf("exit code = %d, want 1", code)
 		}

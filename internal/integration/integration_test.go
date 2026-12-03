@@ -45,9 +45,9 @@ type serverOptions struct {
 	cors        transport.CORSConfig
 }
 
-// newTestServer starts the real service on an httptest server. Mutators adjust
+// new_test_server starts the real service on an httptest server. Mutators adjust
 // retention, heartbeat and CORS before startup.
-func newTestServer(t *testing.T, mutators ...func(*serverOptions)) *testServer {
+func new_test_server(t *testing.T, mutators ...func(*serverOptions)) *testServer {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	opts := serverOptions{
@@ -116,10 +116,10 @@ func (ts *testServer) subscribe(req *v1.SubscribeRequest) v1connect.QueueService
 	return stream
 }
 
-// nextEvent receives the next stream event or fails the test. Receive has no
+// next_event receives the next stream event or fails the test. Receive has no
 // context parameter, so run it with a deadline to fail fast instead of hanging
 // the whole package if the server never sends anything.
-func nextEvent(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream) *v1.SubscribeResponse {
+func next_event(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream) *v1.SubscribeResponse {
 	t.Helper()
 	type result struct {
 		event *v1.SubscribeResponse
@@ -142,10 +142,10 @@ func nextEvent(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream)
 	}
 }
 
-// expectOpened reads the first event and asserts it is SubscribeOpened.
-func expectOpened(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream) *v1.SubscribeOpened {
+// expect_opened reads the first event and asserts it is SubscribeOpened.
+func expect_opened(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream) *v1.SubscribeOpened {
 	t.Helper()
-	event := nextEvent(t, stream)
+	event := next_event(t, stream)
 	opened := event.GetOpened()
 	if opened == nil {
 		t.Fatalf("first event = %T, want SubscribeOpened", event.GetEvent())
@@ -153,13 +153,13 @@ func expectOpened(t *testing.T, stream v1connect.QueueServiceSubscribeClientStre
 	return opened
 }
 
-// collectPayloads reads events until want payloads have been collected,
+// collect_payloads reads events until want payloads have been collected,
 // ignoring heartbeats. It returns the tokens in stream order.
-func collectPayloads(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream, want int) []*v1.Token {
+func collect_payloads(t *testing.T, stream v1connect.QueueServiceSubscribeClientStream, want int) []*v1.Token {
 	t.Helper()
 	tokens := make([]*v1.Token, 0, want)
 	for len(tokens) < want {
-		event := nextEvent(t, stream)
+		event := next_event(t, stream)
 		switch {
 		case event.GetHeartbeat() != nil:
 			continue
@@ -181,7 +181,7 @@ func collectPayloads(t *testing.T, stream v1connect.QueueServiceSubscribeClientS
 	return tokens
 }
 
-func tokenPayloads(tokens []*v1.Token) []string {
+func token_payloads(tokens []*v1.Token) []string {
 	out := make([]string, len(tokens))
 	for i, token := range tokens {
 		out[i] = string(token.GetPayload())
@@ -189,26 +189,26 @@ func tokenPayloads(tokens []*v1.Token) []string {
 	return out
 }
 
-func assertOffsets(t *testing.T, tokens []*v1.Token, first uint64) {
+func assert_offsets(t *testing.T, tokens []*v1.Token, first uint64) {
 	t.Helper()
 	for i, token := range tokens {
 		want := first + uint64(i)
 		if token.GetOffset() != want {
-			t.Fatalf("token[%d] offset = %d, want %d (payloads=%v)", i, token.GetOffset(), want, tokenPayloads(tokens))
+			t.Fatalf("token[%d] offset = %d, want %d (payloads=%v)", i, token.GetOffset(), want, token_payloads(tokens))
 		}
 	}
 }
 
-func assertPayloads(t *testing.T, tokens []*v1.Token, want []string) {
+func assert_payloads(t *testing.T, tokens []*v1.Token, want []string) {
 	t.Helper()
-	got := tokenPayloads(tokens)
+	got := token_payloads(tokens)
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("payloads = %v, want %v", got, want)
 	}
 }
 
 func TestHealthAndCORSOverHTTP(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 
 	resp, err := http.Get(ts.baseURL + "/healthz")
 	if err != nil {
@@ -240,7 +240,7 @@ func TestHealthAndCORSOverHTTP(t *testing.T) {
 }
 
 func TestSubscribeReplaysBacklogFromStart(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	for i := 1; i <= 5; i++ {
 		ts.publish("run-1", fmt.Sprintf("t%d", i))
 	}
@@ -249,29 +249,29 @@ func TestSubscribeReplaysBacklogFromStart(t *testing.T) {
 	stream := ts.subscribe(&v1.SubscribeRequest{Channel: "run-1", FromOffset: &from})
 	defer stream.Close()
 
-	opened := expectOpened(t, stream)
+	opened := expect_opened(t, stream)
 	if opened.GetResumeFrom() != 1 || opened.GetEarliestOffset() != 1 || opened.GetLatestOffset() != 5 {
 		t.Fatalf("opened = %+v, want resume_from=1 earliest=1 latest=5", opened)
 	}
-	tokens := collectPayloads(t, stream, 5)
-	assertOffsets(t, tokens, 1)
-	assertPayloads(t, tokens, []string{"t1", "t2", "t3", "t4", "t5"})
+	tokens := collect_payloads(t, stream, 5)
+	assert_offsets(t, tokens, 1)
+	assert_payloads(t, tokens, []string{"t1", "t2", "t3", "t4", "t5"})
 }
 
 func TestResumeAfterDisconnectFromLastReceivedOffset(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	for i := 1; i <= 5; i++ {
 		ts.publish("run-2", fmt.Sprintf("t%d", i))
 	}
 
 	from := uint64(1)
 	stream := ts.subscribe(&v1.SubscribeRequest{Channel: "run-2", FromOffset: &from})
-	opened := expectOpened(t, stream)
+	opened := expect_opened(t, stream)
 	if opened.GetResumeFrom() != 1 {
 		t.Fatalf("opened.resume_from = %d, want 1", opened.GetResumeFrom())
 	}
-	first := collectPayloads(t, stream, 3) // pretend 2 more are lost in transit
-	assertPayloads(t, first, []string{"t1", "t2", "t3"})
+	first := collect_payloads(t, stream, 3) // pretend 2 more are lost in transit
+	assert_payloads(t, first, []string{"t1", "t2", "t3"})
 	// Simulate a browser refresh / network drop: the stream dies.
 	if err := stream.Close(); err != nil {
 		t.Fatalf("close stream: %v", err)
@@ -285,17 +285,17 @@ func TestResumeAfterDisconnectFromLastReceivedOffset(t *testing.T) {
 	resume := lastReceived + 1
 	reconnected := ts.subscribe(&v1.SubscribeRequest{Channel: "run-2", FromOffset: &resume})
 	defer reconnected.Close()
-	opened = expectOpened(t, reconnected)
+	opened = expect_opened(t, reconnected)
 	if opened.GetResumeFrom() != 4 {
 		t.Fatalf("resume_from = %d, want 4", opened.GetResumeFrom())
 	}
-	tokens := collectPayloads(t, reconnected, 5)
-	assertOffsets(t, tokens, 4)
-	assertPayloads(t, tokens, []string{"t4", "t5", "t6", "t7", "t8"})
+	tokens := collect_payloads(t, reconnected, 5)
+	assert_offsets(t, tokens, 4)
+	assert_payloads(t, tokens, []string{"t4", "t5", "t6", "t7", "t8"})
 }
 
 func TestResumeFromServerSideAckAfterRefresh(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	for i := 1; i <= 4; i++ {
 		ts.publish("run-3", fmt.Sprintf("t%d", i))
 	}
@@ -306,12 +306,12 @@ func TestResumeFromServerSideAckAfterRefresh(t *testing.T) {
 		FromOffset: &from,
 		ConsumerId: "browser-tab-1",
 	})
-	opened := expectOpened(t, stream)
+	opened := expect_opened(t, stream)
 	if opened.GetConsumerId() != "browser-tab-1" || opened.GetResumeFrom() != 1 {
 		t.Fatalf("opened = %+v", opened)
 	}
-	seen := collectPayloads(t, stream, 4)
-	assertPayloads(t, seen, []string{"t1", "t2", "t3", "t4"})
+	seen := collect_payloads(t, stream, 4)
+	assert_payloads(t, seen, []string{"t1", "t2", "t3", "t4"})
 
 	// The client processes everything, acks, then loses the page. Only the
 	// stable consumer id survives (e.g. in localStorage).
@@ -332,17 +332,17 @@ func TestResumeFromServerSideAckAfterRefresh(t *testing.T) {
 	// No from_offset: the server uses the consumer's acknowledged offset + 1.
 	reconnected := ts.subscribe(&v1.SubscribeRequest{Channel: "run-3", ConsumerId: "browser-tab-1"})
 	defer reconnected.Close()
-	opened = expectOpened(t, reconnected)
+	opened = expect_opened(t, reconnected)
 	if opened.GetAckedOffset() != 4 || opened.GetResumeFrom() != 5 {
 		t.Fatalf("opened = %+v, want acked=4 resume_from=5", opened)
 	}
-	tokens := collectPayloads(t, reconnected, 3)
-	assertOffsets(t, tokens, 5)
-	assertPayloads(t, tokens, []string{"t5", "t6", "t7"})
+	tokens := collect_payloads(t, reconnected, 3)
+	assert_offsets(t, tokens, 5)
+	assert_payloads(t, tokens, []string{"t5", "t6", "t7"})
 }
 
 func TestResumeAfterTruncationReportsCursorExpired(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	if _, err := ts.client.CreateChannel(context.Background(), &v1.CreateChannelRequest{
 		Channel: "run-4",
 		Config:  &v1.ChannelConfig{MaxMessages: 3},
@@ -357,54 +357,54 @@ func TestResumeAfterTruncationReportsCursorExpired(t *testing.T) {
 	stream := ts.subscribe(&v1.SubscribeRequest{Channel: "run-4", FromOffset: &from})
 	defer stream.Close()
 
-	opened := expectOpened(t, stream)
+	opened := expect_opened(t, stream)
 	if !opened.GetTruncated() {
 		t.Fatalf("opened.truncated = false, want true (opened=%+v)", opened)
 	}
 	if opened.GetEarliestOffset() != 4 || opened.GetResumeFrom() != 4 || opened.GetLatestOffset() != 6 {
 		t.Fatalf("opened = %+v, want earliest=4 resume_from=4 latest=6", opened)
 	}
-	expired := nextEvent(t, stream).GetCursorExpired()
+	expired := next_event(t, stream).GetCursorExpired()
 	if expired == nil {
 		t.Fatalf("expected CursorExpired event after opened")
 	}
 	if expired.GetRequestedFrom() != 2 || expired.GetEarliestOffset() != 4 || expired.GetSkipped() != 2 {
 		t.Fatalf("cursor expired = %+v, want requested=2 earliest=4 skipped=2", expired)
 	}
-	tokens := collectPayloads(t, stream, 3)
-	assertOffsets(t, tokens, 4)
-	assertPayloads(t, tokens, []string{"t4", "t5", "t6"})
+	tokens := collect_payloads(t, stream, 3)
+	assert_offsets(t, tokens, 4)
+	assert_payloads(t, tokens, []string{"t4", "t5", "t6"})
 }
 
 func TestSubscribeBeforePublishThenStreamLive(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	stream := ts.subscribe(&v1.SubscribeRequest{Channel: "run-5"})
 	defer stream.Close()
 
-	opened := expectOpened(t, stream)
+	opened := expect_opened(t, stream)
 	if opened.GetResumeFrom() != 1 || opened.GetLatestOffset() != 0 {
 		t.Fatalf("opened = %+v, want empty channel starting at 1", opened)
 	}
 	ts.publish("run-5", "live-1")
 	ts.publish("run-5", "live-2")
 
-	tokens := collectPayloads(t, stream, 2)
-	assertOffsets(t, tokens, 1)
-	assertPayloads(t, tokens, []string{"live-1", "live-2"})
+	tokens := collect_payloads(t, stream, 2)
+	assert_offsets(t, tokens, 1)
+	assert_payloads(t, tokens, []string{"live-1", "live-2"})
 }
 
 func TestIdleHeartbeatIsSent(t *testing.T) {
-	ts := newTestServer(t, func(o *serverOptions) {
+	ts := new_test_server(t, func(o *serverOptions) {
 		o.queueConfig.HeartbeatInterval = 50 * time.Millisecond
 	})
 	from := uint64(1)
 	stream := ts.subscribe(&v1.SubscribeRequest{Channel: "run-6", FromOffset: &from})
 	defer stream.Close()
-	opened := expectOpened(t, stream)
+	opened := expect_opened(t, stream)
 	if opened.GetHeartbeatIntervalMs() != 50 {
 		t.Fatalf("heartbeat_interval_ms = %d, want 50", opened.GetHeartbeatIntervalMs())
 	}
-	event := nextEvent(t, stream)
+	event := next_event(t, stream)
 	heartbeat := event.GetHeartbeat()
 	if heartbeat == nil {
 		t.Fatalf("idle stream event = %T, want Heartbeat", event.GetEvent())
@@ -415,7 +415,7 @@ func TestIdleHeartbeatIsSent(t *testing.T) {
 }
 
 func TestBatchPublishIdempotencyOverTheWire(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	batch := &v1.PublishBatchRequest{
 		Channel: "run-7",
 		Tokens: []*v1.TokenInput{
@@ -442,13 +442,13 @@ func TestBatchPublishIdempotencyOverTheWire(t *testing.T) {
 	if retry.GetDuplicateCount() != 3 {
 		t.Fatalf("retry duplicate_count = %d, want 3", retry.GetDuplicateCount())
 	}
-	if got := ts.storeInfoLatest(t, "run-7"); got != 2 {
+	if got := ts.store_info_latest(t, "run-7"); got != 2 {
 		t.Fatalf("channel latest offset = %d, want 2", got)
 	}
 }
 
 // storeInfoLatest reads the latest offset through the public API.
-func (ts *testServer) storeInfoLatest(t *testing.T, channel string) uint64 {
+func (ts *testServer) store_info_latest(t *testing.T, channel string) uint64 {
 	t.Helper()
 	info, err := ts.store.Info(context.Background(), channel)
 	if err != nil {
@@ -458,7 +458,7 @@ func (ts *testServer) storeInfoLatest(t *testing.T, channel string) uint64 {
 }
 
 func TestSubscribeValidationErrors(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	// For server-streaming RPCs, request validation may surface either when the
 	// stream is opened or on the first Receive, depending on how quickly the
 	// server rejects the call.
@@ -482,13 +482,13 @@ func TestSubscribeValidationErrors(t *testing.T) {
 }
 
 func TestStreamCancellationEndsSubscription(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	stream, err := ts.client.Subscribe(ctx, &v1.SubscribeRequest{Channel: "run-8"})
 	if err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
-	if opened := expectOpened(t, stream); opened == nil {
+	if opened := expect_opened(t, stream); opened == nil {
 		t.Fatal("missing opened event")
 	}
 	cancel()
@@ -512,7 +512,7 @@ func TestStreamCancellationEndsSubscription(t *testing.T) {
 }
 
 func TestPublishValidationAndChannelDescription(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	if _, err := ts.client.Publish(context.Background(), &v1.PublishRequest{Channel: "chan"}); err == nil {
 		t.Fatal("Publish without token: expected invalid argument")
 	} else if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
@@ -548,7 +548,7 @@ func TestPublishValidationAndChannelDescription(t *testing.T) {
 // reconnects on its own, receives every token exactly once and keeps the
 // server-side ACK state up to date.
 func TestResumableSubscriberAutoReconnect(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	const total = 10
 	for i := 1; i <= total; i++ {
 		ts.publish("run-9", fmt.Sprintf("t%d", i))
@@ -625,17 +625,17 @@ func TestResumableSubscriberAutoReconnect(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(received) != total {
-		t.Fatalf("received %d tokens, want %d: %v", len(received), total, tokenPayloads(received))
+		t.Fatalf("received %d tokens, want %d: %v", len(received), total, token_payloads(received))
 	}
-	assertOffsets(t, received, 1)
-	assertPayloads(t, received, []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"})
+	assert_offsets(t, received, 1)
+	assert_payloads(t, received, []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"})
 }
 
 // TestClearChannelOverTheWire verifies the full-stack ClearChannel semantics:
 // retained history and acknowledgement state disappear, while the channel and
 // its offset counter survive so the next token continues with latest+1.
 func TestClearChannelOverTheWire(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	for i := 1; i <= 4; i++ {
 		ts.publish("run-clear", fmt.Sprintf("t%d", i))
 	}
@@ -660,12 +660,12 @@ func TestClearChannelOverTheWire(t *testing.T) {
 	oldFrom := uint64(2)
 	stale := ts.subscribe(&v1.SubscribeRequest{Channel: "run-clear", FromOffset: &oldFrom})
 	defer stale.Close()
-	staleOpened := expectOpened(t, stale)
+	staleOpened := expect_opened(t, stale)
 	if !staleOpened.GetTruncated() || staleOpened.GetEarliestOffset() != 0 ||
 		staleOpened.GetResumeFrom() != 5 || staleOpened.GetLatestOffset() != 4 {
 		t.Fatalf("stale opened = %+v, want truncated resume_from 5 earliest 0 latest 4", staleOpened)
 	}
-	expired := nextEvent(t, stale).GetCursorExpired()
+	expired := next_event(t, stale).GetCursorExpired()
 	if expired == nil || expired.GetRequestedFrom() != 2 || expired.GetEarliestOffset() != 0 || expired.GetSkipped() != 3 {
 		t.Fatalf("cursor expired = %+v, want requested 2 earliest 0 skipped 3", expired)
 	}
@@ -674,14 +674,14 @@ func TestClearChannelOverTheWire(t *testing.T) {
 	// from the preserved latest offset.
 	resumed := ts.subscribe(&v1.SubscribeRequest{Channel: "run-clear", ConsumerId: "consumer-1"})
 	defer resumed.Close()
-	opened := expectOpened(t, resumed)
+	opened := expect_opened(t, resumed)
 	if opened.GetAckedOffset() != 0 || opened.GetResumeFrom() != 5 {
 		t.Fatalf("opened after clear = %+v, want acked 0 resume_from 5", opened)
 	}
 	ts.publish("run-clear", "t5")
-	tokens := collectPayloads(t, resumed, 1)
-	assertOffsets(t, tokens, 5)
-	assertPayloads(t, tokens, []string{"t5"})
+	tokens := collect_payloads(t, resumed, 1)
+	assert_offsets(t, tokens, 5)
+	assert_payloads(t, tokens, []string{"t5"})
 
 	desc, err := ts.client.DescribeChannel(context.Background(), &v1.DescribeChannelRequest{Channel: "run-clear"})
 	if err != nil {
@@ -696,7 +696,7 @@ func TestClearChannelOverTheWire(t *testing.T) {
 // the offset counter go back to zero while the channel name survives, and the
 // next publish starts at offset 1 again.
 func TestResetChannelOverTheWire(t *testing.T) {
-	ts := newTestServer(t)
+	ts := new_test_server(t)
 	for i := 1; i <= 3; i++ {
 		ts.publish("run-reset", fmt.Sprintf("t%d", i))
 	}
@@ -726,13 +726,13 @@ func TestResetChannelOverTheWire(t *testing.T) {
 	// Consumer ACK state was cleared, so consumer-only resume starts at 1.
 	resumed := ts.subscribe(&v1.SubscribeRequest{Channel: "run-reset", ConsumerId: "consumer-1"})
 	defer resumed.Close()
-	opened := expectOpened(t, resumed)
+	opened := expect_opened(t, resumed)
 	if opened.GetAckedOffset() != 0 || opened.GetResumeFrom() != 1 || opened.GetEarliestOffset() != 1 || opened.GetLatestOffset() != 1 {
 		t.Fatalf("opened after reset = %+v, want acked 0 resume_from 1 [1..1]", opened)
 	}
-	tokens := collectPayloads(t, resumed, 1)
-	assertOffsets(t, tokens, 1)
-	assertPayloads(t, tokens, []string{"fresh-1"})
+	tokens := collect_payloads(t, resumed, 1)
+	assert_offsets(t, tokens, 1)
+	assert_payloads(t, tokens, []string{"fresh-1"})
 
 	desc, err := ts.client.DescribeChannel(context.Background(), &v1.DescribeChannelRequest{Channel: "run-reset"})
 	if err != nil {

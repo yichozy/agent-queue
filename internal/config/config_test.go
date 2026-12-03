@@ -8,13 +8,13 @@ import (
 	"time"
 )
 
-func testLoadWithEnv(t *testing.T, args []string, env map[string]string) (Config, error) {
+func test_load_with_env(t *testing.T, args []string, env map[string]string) (Config, error) {
 	t.Helper()
 	return load(args, func(key string) string { return env[key] }, io.Discard)
 }
 
 func TestLoadDefaults(t *testing.T) {
-	cfg, err := testLoadWithEnv(t, nil, nil)
+	cfg, err := test_load_with_env(t, nil, nil)
 	if err != nil {
 		t.Fatalf("load defaults: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestLoadEnvOverrides(t *testing.T) {
 		EnvPrefix + "SHUTDOWN_TIMEOUT":       "3s",
 		EnvPrefix + "READ_HEADER_TIMEOUT":    "2s",
 	}
-	cfg, err := testLoadWithEnv(t, nil, env)
+	cfg, err := test_load_with_env(t, nil, env)
 	if err != nil {
 		t.Fatalf("load with env: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestFlagOverridesEnv(t *testing.T) {
 		"--shutdown-timeout=4s",
 		"--read-header-timeout=3s",
 	}
-	cfg, err := testLoadWithEnv(t, args, env)
+	cfg, err := test_load_with_env(t, args, env)
 	if err != nil {
 		t.Fatalf("load with flags: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestFlagOverridesEnv(t *testing.T) {
 }
 
 func TestCORSDisabledWithEmptyOrigins(t *testing.T) {
-	cfg, err := testLoadWithEnv(t, []string{"--cors-origins="}, nil)
+	cfg, err := test_load_with_env(t, []string{"--cors-origins="}, nil)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestInvalidConfigs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := testLoadWithEnv(t, tt.args, tt.env)
+			_, err := test_load_with_env(t, tt.args, tt.env)
 			if err == nil {
 				t.Fatalf("expected error, got nil")
 			}
@@ -208,13 +208,13 @@ func TestSplitOrigins(t *testing.T) {
 		{"http://a.test,,", []string{"http://a.test"}},
 	}
 	for _, tt := range tests {
-		got := splitOrigins(tt.in)
+		got := split_origins(tt.in)
 		if len(got) != len(tt.want) {
-			t.Fatalf("splitOrigins(%q) = %v, want %v", tt.in, got, tt.want)
+			t.Fatalf("split_origins(%q) = %v, want %v", tt.in, got, tt.want)
 		}
 		for i := range got {
 			if got[i] != tt.want[i] {
-				t.Fatalf("splitOrigins(%q) = %v, want %v", tt.in, got, tt.want)
+				t.Fatalf("split_origins(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		}
 	}
@@ -234,18 +234,18 @@ func TestParseLogLevel(t *testing.T) {
 		{"verbose", 0, true},
 	}
 	for _, tt := range tests {
-		got, err := parseLogLevel(tt.in)
+		got, err := parse_log_level(tt.in)
 		if tt.wantErr {
 			if err == nil {
-				t.Fatalf("parseLogLevel(%q): expected error", tt.in)
+				t.Fatalf("parse_log_level(%q): expected error", tt.in)
 			}
 			continue
 		}
 		if err != nil {
-			t.Fatalf("parseLogLevel(%q): %v", tt.in, err)
+			t.Fatalf("parse_log_level(%q): %v", tt.in, err)
 		}
 		if got != tt.want {
-			t.Fatalf("parseLogLevel(%q) = %v, want %v", tt.in, got, tt.want)
+			t.Fatalf("parse_log_level(%q) = %v, want %v", tt.in, got, tt.want)
 		}
 	}
 }

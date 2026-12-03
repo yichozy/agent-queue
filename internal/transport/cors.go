@@ -29,16 +29,16 @@ const (
 	corsExposeHeaders = "Grpc-Status, Grpc-Message, Grpc-Status-Details-Bin"
 )
 
-// withCORS adds CORS response headers and answers preflight requests. It is a
+// with_cors adds CORS response headers and answers preflight requests. It is a
 // no-op when no origins are configured.
-func withCORS(cfg CORSConfig, next http.Handler) http.Handler {
+func with_cors(cfg CORSConfig, next http.Handler) http.Handler {
 	if len(cfg.AllowedOrigins) == 0 {
 		return next
 	}
 	wildcard := false
 	allowed := make(map[string]struct{}, len(cfg.AllowedOrigins))
 	for _, origin := range cfg.AllowedOrigins {
-		origin = normalizeOrigin(origin)
+		origin = normalize_origin(origin)
 		switch origin {
 		case "":
 			continue
@@ -52,7 +52,7 @@ func withCORS(cfg CORSConfig, next http.Handler) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Origin")
-		origin := normalizeOrigin(r.Header.Get("Origin"))
+		origin := normalize_origin(r.Header.Get("Origin"))
 		allowedOrigin := ""
 		originAllowed := false
 		if origin != "" {
@@ -105,8 +105,8 @@ func withCORS(cfg CORSConfig, next http.Handler) http.Handler {
 	})
 }
 
-// normalizeOrigin trims whitespace and a single trailing slash so that
+// normalize_origin trims whitespace and a single trailing slash so that
 // "http://localhost:3000/" and "http://localhost:3000" compare equal.
-func normalizeOrigin(origin string) string {
+func normalize_origin(origin string) string {
 	return strings.TrimRight(strings.TrimSpace(origin), "/")
 }

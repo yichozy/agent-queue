@@ -14,7 +14,7 @@ import (
 )
 
 func TestPublishOffsetsAndAutoCreate(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 
 	// Publishing to an unknown channel auto-creates it.
 	first := publish(t, env.client, "auto", "hello")
@@ -33,9 +33,9 @@ func TestPublishOffsetsAndAutoCreate(t *testing.T) {
 }
 
 func TestPublishIdempotency(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 
-	res, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{
+	res, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{
 		Channel: "dedupe",
 		Token:   &v1.TokenInput{Payload: []byte("first"), IdempotencyKey: "run-1:1"},
 	})
@@ -47,7 +47,7 @@ func TestPublishIdempotency(t *testing.T) {
 	}
 
 	// Same key, different payload: the original offset comes back.
-	dup, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{
+	dup, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{
 		Channel: "dedupe",
 		Token:   &v1.TokenInput{Payload: []byte("ignored"), IdempotencyKey: "run-1:1"},
 	})
@@ -60,7 +60,7 @@ func TestPublishIdempotency(t *testing.T) {
 
 	// An empty idempotency key is not deduplicated.
 	for i := 0; i < 2; i++ {
-		res, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{
+		res, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{
 			Channel: "dedupe",
 			Token:   &v1.TokenInput{Payload: []byte("no-key")},
 		})
@@ -79,10 +79,10 @@ func TestPublishIdempotency(t *testing.T) {
 }
 
 func TestPublishMetadataAndTimestampRoundTrip(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	before := timestamppb.Now().AsTime()
 
-	_, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{
+	_, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{
 		Channel: "meta",
 		Token: &v1.TokenInput{
 			Payload: []byte("token"),
@@ -96,13 +96,13 @@ func TestPublishMetadataAndTimestampRoundTrip(t *testing.T) {
 		t.Fatalf("Publish: %v", err)
 	}
 
-	stream := openStream(t, env.client, &v1.SubscribeRequest{
+	stream := open_stream(t, env.client, &v1.SubscribeRequest{
 		Channel:    "meta",
 		FromOffset: u64ptr(1),
 	})
 	defer stream.close()
-	stream.recvOpened()
-	batch := stream.recvBatch()
+	stream.recv_opened()
+	batch := stream.recv_batch()
 	if len(batch.GetTokens()) != 1 {
 		t.Fatalf("batch has %d tokens, want 1", len(batch.GetTokens()))
 	}
@@ -122,8 +122,8 @@ func TestPublishMetadataAndTimestampRoundTrip(t *testing.T) {
 }
 
 func TestPublishEmptyPayloadAllowed(t *testing.T) {
-	env := newEnv(t, queue.Config{})
-	res, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{
+	env := new_env(t, queue.Config{})
+	res, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{
 		Channel: "empty-payload",
 		Token:   &v1.TokenInput{},
 	})
@@ -134,10 +134,10 @@ func TestPublishEmptyPayloadAllowed(t *testing.T) {
 		t.Fatalf("offset = %d, want 1", res.GetOffset())
 	}
 
-	stream := openStream(t, env.client, &v1.SubscribeRequest{Channel: "empty-payload"})
+	stream := open_stream(t, env.client, &v1.SubscribeRequest{Channel: "empty-payload"})
 	defer stream.close()
-	stream.recvOpened()
-	token := stream.recvBatch().GetTokens()[0]
+	stream.recv_opened()
+	token := stream.recv_batch().GetTokens()[0]
 	if len(token.GetPayload()) != 0 {
 		t.Fatalf("payload = %q, want empty", token.GetPayload())
 	}
@@ -145,7 +145,7 @@ func TestPublishEmptyPayloadAllowed(t *testing.T) {
 
 func TestPublishValidation(t *testing.T) {
 	cfg := queue.Config{MaxPayloadBytes: 4}
-	env := newEnv(t, cfg)
+	env := new_env(t, cfg)
 
 	bigMetadata := map[string]string{}
 	for i := 0; i < 33; i++ {
@@ -201,13 +201,13 @@ func TestPublishValidation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := env.client.Publish(unaryCtx(t), test.req)
-			requireCode(t, err, connect.CodeInvalidArgument)
+			_, err := env.client.Publish(unary_ctx(t), test.req)
+			require_code(t, err, connect.CodeInvalidArgument)
 		})
 	}
 
 	// The limits are inclusive: exactly at the maximum is accepted.
-	_, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{
+	_, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{
 		Channel: "valid-channel",
 		Token: &v1.TokenInput{
 			Payload:        []byte("1234"),
@@ -221,10 +221,10 @@ func TestPublishValidation(t *testing.T) {
 }
 
 func TestPublishBatchOffsetsAndDuplicates(t *testing.T) {
-	env := newEnv(t, queue.Config{MaxBatchTokens: 10})
+	env := new_env(t, queue.Config{MaxBatchTokens: 10})
 
-	res := publishInputs(t, env.client, "batch", input("a"), input("b"), input("c"))
-	if want := []uint64{1, 2, 3}; !equalUint64s(res.GetOffsets(), want) {
+	res := publish_inputs(t, env.client, "batch", input("a"), input("b"), input("c"))
+	if want := []uint64{1, 2, 3}; !equal_uint64s(res.GetOffsets(), want) {
 		t.Fatalf("offsets = %v, want %v", res.GetOffsets(), want)
 	}
 	if res.GetDuplicateCount() != 0 {
@@ -232,8 +232,8 @@ func TestPublishBatchOffsetsAndDuplicates(t *testing.T) {
 	}
 
 	// A key repeated inside one batch maps to the first occurrence's offset.
-	res = publishInputs(t, env.client, "batch", inputWithKey("k1"), inputWithKey("k2"), inputWithKey("k1"))
-	if want := []uint64{4, 5, 4}; !equalUint64s(res.GetOffsets(), want) {
+	res = publish_inputs(t, env.client, "batch", input_with_key("k1"), input_with_key("k2"), input_with_key("k1"))
+	if want := []uint64{4, 5, 4}; !equal_uint64s(res.GetOffsets(), want) {
 		t.Fatalf("offsets = %v, want %v", res.GetOffsets(), want)
 	}
 	if res.GetDuplicateCount() != 1 {
@@ -241,8 +241,8 @@ func TestPublishBatchOffsetsAndDuplicates(t *testing.T) {
 	}
 
 	// A retried batch deduplicates against earlier batches.
-	res = publishInputs(t, env.client, "batch", inputWithKey("k1"), inputWithKey("k3"))
-	if want := []uint64{4, 6}; !equalUint64s(res.GetOffsets(), want) {
+	res = publish_inputs(t, env.client, "batch", input_with_key("k1"), input_with_key("k3"))
+	if want := []uint64{4, 6}; !equal_uint64s(res.GetOffsets(), want) {
 		t.Fatalf("offsets = %v, want %v", res.GetOffsets(), want)
 	}
 	if res.GetDuplicateCount() != 1 {
@@ -257,7 +257,7 @@ func TestPublishBatchOffsetsAndDuplicates(t *testing.T) {
 
 func TestPublishBatchValidation(t *testing.T) {
 	cfg := queue.Config{MaxBatchTokens: 2, MaxPayloadBytes: 4}
-	env := newEnv(t, cfg)
+	env := new_env(t, cfg)
 
 	tests := []struct {
 		name string
@@ -284,31 +284,31 @@ func TestPublishBatchValidation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := env.client.PublishBatch(unaryCtx(t), test.req)
-			requireCode(t, err, connect.CodeInvalidArgument)
+			_, err := env.client.PublishBatch(unary_ctx(t), test.req)
+			require_code(t, err, connect.CodeInvalidArgument)
 		})
 	}
 
 	// Exactly MaxBatchTokens inputs are accepted, and the batch auto-creates
 	// its channel.
-	res := publishInputs(t, env.client, "batch-limit", input("a"), input("b"))
-	if want := []uint64{1, 2}; !equalUint64s(res.GetOffsets(), want) {
+	res := publish_inputs(t, env.client, "batch-limit", input("a"), input("b"))
+	if want := []uint64{1, 2}; !equal_uint64s(res.GetOffsets(), want) {
 		t.Fatalf("offsets = %v, want %v", res.GetOffsets(), want)
 	}
 }
 
 func TestPublishBatchDefaultLimit(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	inputs := make([]*v1.TokenInput, queue.DefaultMaxBatchTokens+1)
 	for i := range inputs {
 		inputs[i] = &v1.TokenInput{}
 	}
-	_, err := env.client.PublishBatch(unaryCtx(t), &v1.PublishBatchRequest{Channel: "too-many", Tokens: inputs})
-	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err := env.client.PublishBatch(unary_ctx(t), &v1.PublishBatchRequest{Channel: "too-many", Tokens: inputs})
+	require_code(t, err, connect.CodeInvalidArgument)
 }
 
 func TestAckMonotonic(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	publish(t, env.client, "acks", "a")
 	publish(t, env.client, "acks", "b")
 	publish(t, env.client, "acks", "c")
@@ -322,7 +322,7 @@ func TestAckMonotonic(t *testing.T) {
 		{request: 2, wantAck: 3}, // never moves backwards
 		{request: 5, wantAck: 5}, // ahead of the channel is allowed
 	} {
-		res, err := env.client.Ack(unaryCtx(t), &v1.AckRequest{Channel: "acks", ConsumerId: "consumer-1", Offset: test.request})
+		res, err := env.client.Ack(unary_ctx(t), &v1.AckRequest{Channel: "acks", ConsumerId: "consumer-1", Offset: test.request})
 		if err != nil {
 			t.Fatalf("Ack(%d): %v", test.request, err)
 		}
@@ -331,7 +331,7 @@ func TestAckMonotonic(t *testing.T) {
 		}
 	}
 
-	acked, ok, err := env.store.AckedOffset(unaryCtx(t), "acks", "consumer-1")
+	acked, ok, err := env.store.AckedOffset(unary_ctx(t), "acks", "consumer-1")
 	if err != nil {
 		t.Fatalf("AckedOffset: %v", err)
 	}
@@ -341,7 +341,7 @@ func TestAckMonotonic(t *testing.T) {
 }
 
 func TestAckValidation(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 
 	tests := []struct {
 		name string
@@ -376,16 +376,16 @@ func TestAckValidation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := env.client.Ack(unaryCtx(t), test.req)
-			requireCode(t, err, test.want)
+			_, err := env.client.Ack(unary_ctx(t), test.req)
+			require_code(t, err, test.want)
 		})
 	}
 }
 
 func TestCreateDescribeChannel(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 
-	res, err := env.client.CreateChannel(unaryCtx(t), &v1.CreateChannelRequest{
+	res, err := env.client.CreateChannel(unary_ctx(t), &v1.CreateChannelRequest{
 		Channel: "created",
 		Config:  &v1.ChannelConfig{MaxMessages: 10, TtlSeconds: 60},
 	})
@@ -422,17 +422,17 @@ func TestCreateDescribeChannel(t *testing.T) {
 	}
 
 	// Re-creating the same channel conflicts.
-	_, err = env.client.CreateChannel(unaryCtx(t), &v1.CreateChannelRequest{Channel: "created"})
-	requireCode(t, err, connect.CodeAlreadyExists)
+	_, err = env.client.CreateChannel(unary_ctx(t), &v1.CreateChannelRequest{Channel: "created"})
+	require_code(t, err, connect.CodeAlreadyExists)
 }
 
 func TestCreateChannelDefaultsAndValidation(t *testing.T) {
-	env := newEnv(t, queue.Config{
+	env := new_env(t, queue.Config{
 		DefaultChannelConfig: store.ChannelConfig{MaxMessages: 7, TTL: 90 * time.Second},
 	})
 
 	// Absent config uses the server defaults.
-	res, err := env.client.CreateChannel(unaryCtx(t), &v1.CreateChannelRequest{Channel: "defaults"})
+	res, err := env.client.CreateChannel(unary_ctx(t), &v1.CreateChannelRequest{Channel: "defaults"})
 	if err != nil {
 		t.Fatalf("CreateChannel: %v", err)
 	}
@@ -475,8 +475,8 @@ func TestCreateChannelDefaultsAndValidation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := env.client.CreateChannel(unaryCtx(t), test.req)
-			requireCode(t, err, test.want)
+			_, err := env.client.CreateChannel(unary_ctx(t), test.req)
+			require_code(t, err, test.want)
 		})
 	}
 
@@ -486,7 +486,7 @@ func TestCreateChannelDefaultsAndValidation(t *testing.T) {
 		{MaxMessages: 0, TtlSeconds: 0},
 	} {
 		channel := "boundary-" + strings.Repeat("x", int(config.GetMaxMessages()%3))
-		_, err := env.client.CreateChannel(unaryCtx(t), &v1.CreateChannelRequest{Channel: channel, Config: config})
+		_, err := env.client.CreateChannel(unary_ctx(t), &v1.CreateChannelRequest{Channel: channel, Config: config})
 		if err != nil {
 			t.Fatalf("CreateChannel(%+v): %v", config, err)
 		}
@@ -494,26 +494,26 @@ func TestCreateChannelDefaultsAndValidation(t *testing.T) {
 }
 
 func TestDescribeChannelValidationAndNotFound(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 
-	_, err := env.client.DescribeChannel(unaryCtx(t), &v1.DescribeChannelRequest{Channel: "bad channel"})
-	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err := env.client.DescribeChannel(unary_ctx(t), &v1.DescribeChannelRequest{Channel: "bad channel"})
+	require_code(t, err, connect.CodeInvalidArgument)
 
-	_, err = env.client.DescribeChannel(unaryCtx(t), &v1.DescribeChannelRequest{Channel: "never-created"})
-	requireCode(t, err, connect.CodeNotFound)
+	_, err = env.client.DescribeChannel(unary_ctx(t), &v1.DescribeChannelRequest{Channel: "never-created"})
+	require_code(t, err, connect.CodeNotFound)
 }
 
 func TestListChannels(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 
 	publish(t, env.client, "aaa", "1")
 	publish(t, env.client, "aaa", "2")
-	if _, err := env.client.CreateChannel(unaryCtx(t), &v1.CreateChannelRequest{Channel: "ccc"}); err != nil {
+	if _, err := env.client.CreateChannel(unary_ctx(t), &v1.CreateChannelRequest{Channel: "ccc"}); err != nil {
 		t.Fatalf("CreateChannel: %v", err)
 	}
 	publish(t, env.client, "bbb", "1")
 
-	res, err := env.client.ListChannels(unaryCtx(t), &v1.ListChannelsRequest{})
+	res, err := env.client.ListChannels(unary_ctx(t), &v1.ListChannelsRequest{})
 	if err != nil {
 		t.Fatalf("ListChannels: %v", err)
 	}
@@ -521,7 +521,7 @@ func TestListChannels(t *testing.T) {
 	for i, channel := range res.GetChannels() {
 		names[i] = channel.GetChannel()
 	}
-	if want := []string{"aaa", "bbb", "ccc"}; !equalStrings(names, want) {
+	if want := []string{"aaa", "bbb", "ccc"}; !equal_strings(names, want) {
 		t.Fatalf("channels = %v, want %v", names, want)
 	}
 	if res.GetChannels()[0].GetLatestOffset() != 2 || res.GetChannels()[0].GetCount() != 2 {
@@ -533,12 +533,12 @@ func TestListChannels(t *testing.T) {
 }
 
 func TestTrim(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	for i := 0; i < 5; i++ {
 		publish(t, env.client, "trimmed", string(rune('a'+i)))
 	}
 
-	res, err := env.client.Trim(unaryCtx(t), &v1.TrimRequest{Channel: "trimmed", BeforeOffset: 4})
+	res, err := env.client.Trim(unary_ctx(t), &v1.TrimRequest{Channel: "trimmed", BeforeOffset: 4})
 	if err != nil {
 		t.Fatalf("Trim: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestTrim(t *testing.T) {
 	}
 
 	// Trimming everything keeps the latest offset but empties the channel.
-	res, err = env.client.Trim(unaryCtx(t), &v1.TrimRequest{Channel: "trimmed", BeforeOffset: 100})
+	res, err = env.client.Trim(unary_ctx(t), &v1.TrimRequest{Channel: "trimmed", BeforeOffset: 100})
 	if err != nil {
 		t.Fatalf("Trim: %v", err)
 	}
@@ -563,14 +563,14 @@ func TestTrim(t *testing.T) {
 		t.Fatalf("description = %+v, want empty with latest 5", desc)
 	}
 
-	_, err = env.client.Trim(unaryCtx(t), &v1.TrimRequest{Channel: "never-created", BeforeOffset: 1})
-	requireCode(t, err, connect.CodeNotFound)
+	_, err = env.client.Trim(unary_ctx(t), &v1.TrimRequest{Channel: "never-created", BeforeOffset: 1})
+	require_code(t, err, connect.CodeNotFound)
 
-	_, err = env.client.Trim(unaryCtx(t), &v1.TrimRequest{Channel: "bad channel", BeforeOffset: 1})
-	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err = env.client.Trim(unary_ctx(t), &v1.TrimRequest{Channel: "bad channel", BeforeOffset: 1})
+	require_code(t, err, connect.CodeInvalidArgument)
 }
 
-func equalUint64s(got, want []uint64) bool {
+func equal_uint64s(got, want []uint64) bool {
 	if len(got) != len(want) {
 		return false
 	}
@@ -582,7 +582,7 @@ func equalUint64s(got, want []uint64) bool {
 	return true
 }
 
-func equalStrings(got, want []string) bool {
+func equal_strings(got, want []string) bool {
 	if len(got) != len(want) {
 		return false
 	}
@@ -595,8 +595,8 @@ func equalStrings(got, want []string) bool {
 }
 
 func TestCreateChannelRetentionApplied(t *testing.T) {
-	env := newEnv(t, queue.Config{})
-	_, err := env.client.CreateChannel(unaryCtx(t), &v1.CreateChannelRequest{
+	env := new_env(t, queue.Config{})
+	_, err := env.client.CreateChannel(unary_ctx(t), &v1.CreateChannelRequest{
 		Channel: "retained",
 		Config:  &v1.ChannelConfig{MaxMessages: 3},
 	})
@@ -613,30 +613,30 @@ func TestCreateChannelRetentionApplied(t *testing.T) {
 }
 
 func TestStoreClosedMapsToUnavailable(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	publish(t, env.client, "closed", "before-close")
 	if err := env.store.Close(); err != nil {
 		t.Fatalf("closing store: %v", err)
 	}
 
-	_, err := env.client.Publish(unaryCtx(t), &v1.PublishRequest{Channel: "closed", Token: input("x")})
-	requireCode(t, err, connect.CodeUnavailable)
+	_, err := env.client.Publish(unary_ctx(t), &v1.PublishRequest{Channel: "closed", Token: input("x")})
+	require_code(t, err, connect.CodeUnavailable)
 
-	_, err = env.client.DescribeChannel(unaryCtx(t), &v1.DescribeChannelRequest{Channel: "closed"})
-	requireCode(t, err, connect.CodeUnavailable)
+	_, err = env.client.DescribeChannel(unary_ctx(t), &v1.DescribeChannelRequest{Channel: "closed"})
+	require_code(t, err, connect.CodeUnavailable)
 
-	_, err = env.client.Ack(unaryCtx(t), &v1.AckRequest{Channel: "closed", ConsumerId: "c", Offset: 1})
-	requireCode(t, err, connect.CodeUnavailable)
+	_, err = env.client.Ack(unary_ctx(t), &v1.AckRequest{Channel: "closed", ConsumerId: "c", Offset: 1})
+	require_code(t, err, connect.CodeUnavailable)
 
-	requireCode(t, subscribeError(t, env.client, &v1.SubscribeRequest{Channel: "closed"}), connect.CodeUnavailable)
+	require_code(t, subscribe_error(t, env.client, &v1.SubscribeRequest{Channel: "closed"}), connect.CodeUnavailable)
 }
 
 func TestClearChannel(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	for i := 0; i < 4; i++ {
 		publish(t, env.client, "clearable", string(rune('a'+i)))
 	}
-	if _, err := env.client.Ack(unaryCtx(t), &v1.AckRequest{
+	if _, err := env.client.Ack(unary_ctx(t), &v1.AckRequest{
 		Channel:    "clearable",
 		ConsumerId: "consumer-1",
 		Offset:     3,
@@ -644,7 +644,7 @@ func TestClearChannel(t *testing.T) {
 		t.Fatalf("Ack: %v", err)
 	}
 
-	res, err := env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "clearable"})
+	res, err := env.client.ClearChannel(unary_ctx(t), &v1.ClearChannelRequest{Channel: "clearable"})
 	if err != nil {
 		t.Fatalf("ClearChannel: %v", err)
 	}
@@ -665,7 +665,7 @@ func TestClearChannel(t *testing.T) {
 
 	// Acknowledgement state was cleared: a new consumer-only subscription
 	// starts from the channel's next offset instead of a stale ack.
-	stream, err := env.client.Subscribe(unaryCtx(t), &v1.SubscribeRequest{
+	stream, err := env.client.Subscribe(unary_ctx(t), &v1.SubscribeRequest{
 		Channel:    "clearable",
 		ConsumerId: "consumer-1",
 	})
@@ -683,18 +683,18 @@ func TestClearChannel(t *testing.T) {
 
 	// Clearing a channel that never existed is NotFound; invalid names are
 	// rejected before hitting the store.
-	_, err = env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "never-created"})
-	requireCode(t, err, connect.CodeNotFound)
-	_, err = env.client.ClearChannel(unaryCtx(t), &v1.ClearChannelRequest{Channel: "bad channel"})
-	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err = env.client.ClearChannel(unary_ctx(t), &v1.ClearChannelRequest{Channel: "never-created"})
+	require_code(t, err, connect.CodeNotFound)
+	_, err = env.client.ClearChannel(unary_ctx(t), &v1.ClearChannelRequest{Channel: "bad channel"})
+	require_code(t, err, connect.CodeInvalidArgument)
 }
 
 func TestResetChannel(t *testing.T) {
-	env := newEnv(t, queue.Config{})
+	env := new_env(t, queue.Config{})
 	for i := 0; i < 3; i++ {
 		publish(t, env.client, "resettable", string(rune('a'+i)))
 	}
-	if _, err := env.client.Ack(unaryCtx(t), &v1.AckRequest{
+	if _, err := env.client.Ack(unary_ctx(t), &v1.AckRequest{
 		Channel:    "resettable",
 		ConsumerId: "consumer-1",
 		Offset:     2,
@@ -702,7 +702,7 @@ func TestResetChannel(t *testing.T) {
 		t.Fatalf("Ack: %v", err)
 	}
 
-	res, err := env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "resettable"})
+	res, err := env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{Channel: "resettable"})
 	if err != nil {
 		t.Fatalf("ResetChannel: %v", err)
 	}
@@ -719,7 +719,7 @@ func TestResetChannel(t *testing.T) {
 	}
 
 	// A supplied policy replaces the old one; an omitted policy keeps it.
-	res, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{
+	res, err = env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{
 		Channel: "resettable",
 		Config:  &v1.ChannelConfig{MaxMessages: 5, TtlSeconds: 120},
 	})
@@ -729,7 +729,7 @@ func TestResetChannel(t *testing.T) {
 	if cfg := res.GetChannel().GetConfig(); cfg.GetMaxMessages() != 5 || cfg.GetTtlSeconds() != 120 {
 		t.Fatalf("config after reset = %+v, want max 5 ttl 120", cfg)
 	}
-	res, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "resettable"})
+	res, err = env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{Channel: "resettable"})
 	if err != nil {
 		t.Fatalf("ResetChannel keep config: %v", err)
 	}
@@ -737,18 +737,18 @@ func TestResetChannel(t *testing.T) {
 		t.Fatalf("config was not preserved: %+v", cfg)
 	}
 
-	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "never-created"})
-	requireCode(t, err, connect.CodeNotFound)
-	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{Channel: "bad channel"})
-	requireCode(t, err, connect.CodeInvalidArgument)
-	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{
+	_, err = env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{Channel: "never-created"})
+	require_code(t, err, connect.CodeNotFound)
+	_, err = env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{Channel: "bad channel"})
+	require_code(t, err, connect.CodeInvalidArgument)
+	_, err = env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{
 		Channel: "resettable",
 		Config:  &v1.ChannelConfig{MaxMessages: 1_000_001},
 	})
-	requireCode(t, err, connect.CodeInvalidArgument)
-	_, err = env.client.ResetChannel(unaryCtx(t), &v1.ResetChannelRequest{
+	require_code(t, err, connect.CodeInvalidArgument)
+	_, err = env.client.ResetChannel(unary_ctx(t), &v1.ResetChannelRequest{
 		Channel: "resettable",
 		Config:  &v1.ChannelConfig{TtlSeconds: -1},
 	})
-	requireCode(t, err, connect.CodeInvalidArgument)
+	require_code(t, err, connect.CodeInvalidArgument)
 }

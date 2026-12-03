@@ -35,7 +35,7 @@ type scriptedStream struct {
 	closes    atomic.Int32
 }
 
-func newTestStream(ctx context.Context, block bool, termErr error, events ...*v1.SubscribeResponse) *scriptedStream {
+func new_test_stream(ctx context.Context, block bool, termErr error, events ...*v1.SubscribeResponse) *scriptedStream {
 	return &scriptedStream{
 		ctx:     ctx,
 		events:  events,
@@ -125,7 +125,7 @@ func (f *fakeAPI) requests() []*v1.SubscribeRequest {
 	return slices.Clone(f.reqs)
 }
 
-func (f *fakeAPI) ackRequests() []*v1.AckRequest {
+func (f *fakeAPI) ack_requests() []*v1.AckRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.acks)
@@ -133,7 +133,7 @@ func (f *fakeAPI) ackRequests() []*v1.AckRequest {
 
 // --- event builders ------------------------------------------------------
 
-func openedEvent(resumeFrom uint64) *v1.SubscribeResponse {
+func opened_event(resumeFrom uint64) *v1.SubscribeResponse {
 	return &v1.SubscribeResponse{
 		Event: &v1.SubscribeResponse_Opened{
 			Opened: &v1.SubscribeOpened{
@@ -144,7 +144,7 @@ func openedEvent(resumeFrom uint64) *v1.SubscribeResponse {
 	}
 }
 
-func batchEvent(offsets ...uint64) *v1.SubscribeResponse {
+func batch_event(offsets ...uint64) *v1.SubscribeResponse {
 	tokens := make([]*v1.Token, len(offsets))
 	for i, offset := range offsets {
 		tokens[i] = &v1.Token{
@@ -157,7 +157,7 @@ func batchEvent(offsets ...uint64) *v1.SubscribeResponse {
 	}
 }
 
-func cursorExpiredEvent(requestedFrom, earliestOffset, skipped uint64) *v1.SubscribeResponse {
+func cursor_expired_event(requestedFrom, earliestOffset, skipped uint64) *v1.SubscribeResponse {
 	return &v1.SubscribeResponse{
 		Event: &v1.SubscribeResponse_CursorExpired{
 			CursorExpired: &v1.CursorExpired{
@@ -169,7 +169,7 @@ func cursorExpiredEvent(requestedFrom, earliestOffset, skipped uint64) *v1.Subsc
 	}
 }
 
-func heartbeatEvent(latestOffset uint64) *v1.SubscribeResponse {
+func heartbeat_event(latestOffset uint64) *v1.SubscribeResponse {
 	return &v1.SubscribeResponse{
 		Event: &v1.SubscribeResponse_Heartbeat{
 			Heartbeat: &v1.Heartbeat{LatestOffset: latestOffset},
@@ -179,7 +179,7 @@ func heartbeatEvent(latestOffset uint64) *v1.SubscribeResponse {
 
 // --- helpers -------------------------------------------------------------
 
-func testConfig(channel string) Config {
+func test_config(channel string) Config {
 	return Config{
 		Channel:             channel,
 		ReconnectMinBackoff: 500 * time.Microsecond,
@@ -187,9 +187,9 @@ func testConfig(channel string) Config {
 	}
 }
 
-func noopHandler(context.Context, []*v1.Token) error { return nil }
+func noop_handler(context.Context, []*v1.Token) error { return nil }
 
-func collectingHandler(ch chan<- uint64) Handler {
+func collecting_handler(ch chan<- uint64) Handler {
 	return func(_ context.Context, tokens []*v1.Token) error {
 		for _, tok := range tokens {
 			ch <- tok.GetOffset()
@@ -198,7 +198,7 @@ func collectingHandler(ch chan<- uint64) Handler {
 	}
 }
 
-func runSubscriber(t *testing.T, ctx context.Context, sub *Subscriber, handler Handler) <-chan error {
+func run_subscriber(t *testing.T, ctx context.Context, sub *Subscriber, handler Handler) <-chan error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
@@ -207,7 +207,7 @@ func runSubscriber(t *testing.T, ctx context.Context, sub *Subscriber, handler H
 	return done
 }
 
-func waitResult(t *testing.T, done <-chan error) error {
+func wait_result(t *testing.T, done <-chan error) error {
 	t.Helper()
 	select {
 	case err := <-done:
@@ -218,7 +218,7 @@ func waitResult(t *testing.T, done <-chan error) error {
 	}
 }
 
-func waitForValue[T any](t *testing.T, ch <-chan T, what string) T {
+func wait_for_value[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
 	select {
 	case v := <-ch:
@@ -230,16 +230,16 @@ func waitForValue[T any](t *testing.T, ch <-chan T, what string) T {
 	}
 }
 
-func waitOffsets(t *testing.T, ch <-chan uint64, n int) []uint64 {
+func wait_offsets(t *testing.T, ch <-chan uint64, n int) []uint64 {
 	t.Helper()
 	offsets := make([]uint64, 0, n)
 	for len(offsets) < n {
-		offsets = append(offsets, waitForValue(t, ch, fmt.Sprintf("offset %d of %d", len(offsets)+1, n)))
+		offsets = append(offsets, wait_for_value(t, ch, fmt.Sprintf("offset %d of %d", len(offsets)+1, n)))
 	}
 	return offsets
 }
 
-func drainOffsets(ch <-chan uint64) []uint64 {
+func drain_offsets(ch <-chan uint64) []uint64 {
 	var offsets []uint64
 	for {
 		select {
@@ -280,12 +280,12 @@ func TestReconnectResumesWithoutGapsOrDuplicates(t *testing.T) {
 			if id := req.GetConsumerId(); id != "" {
 				t.Errorf("first Subscribe: ConsumerId = %q, want empty", id)
 			}
-			st := newTestStream(sctx, false, io.EOF, openedEvent(1), batchEvent(1, 2))
+			st := new_test_stream(sctx, false, io.EOF, opened_event(1), batch_event(1, 2))
 			record(st)
 			return st, nil
 		case 2:
 			secondFrom <- req.GetFromOffset()
-			st := newTestStream(sctx, true, nil, openedEvent(3), batchEvent(3, 4))
+			st := new_test_stream(sctx, true, nil, opened_event(3), batch_event(3, 4))
 			record(st)
 			return st, nil
 		default:
@@ -293,7 +293,7 @@ func TestReconnectResumesWithoutGapsOrDuplicates(t *testing.T) {
 		}
 	}}
 
-	cfg := testConfig("resume")
+	cfg := test_config("resume")
 	cfg.OnReconnect = func(attempt int, err error, nextOffset uint64) {
 		if attempt == 1 && err != nil {
 			reconnects <- nextOffset
@@ -302,24 +302,24 @@ func TestReconnectResumesWithoutGapsOrDuplicates(t *testing.T) {
 
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	offsets := waitOffsets(t, got, 4)
+	offsets := wait_offsets(t, got, 4)
 	if !slices.Equal(offsets, []uint64{1, 2, 3, 4}) {
 		t.Fatalf("handler offsets = %v, want [1 2 3 4]", offsets)
 	}
-	if from := waitForValue(t, secondFrom, "second Subscribe"); from != 3 {
+	if from := wait_for_value(t, secondFrom, "second Subscribe"); from != 3 {
 		t.Fatalf("second Subscribe from_offset = %d, want 3", from)
 	}
-	if next := waitForValue(t, reconnects, "OnReconnect nextOffset"); next != 3 {
+	if next := wait_for_value(t, reconnects, "OnReconnect nextOffset"); next != 3 {
 		t.Fatalf("OnReconnect nextOffset = %d, want 3", next)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
-	if extra := drainOffsets(got); len(extra) != 0 {
+	if extra := drain_offsets(got); len(extra) != 0 {
 		t.Fatalf("handler saw tokens more than once: %v", extra)
 	}
 	if calls := api.calls(); calls != 2 {
@@ -352,12 +352,12 @@ func TestAckSentWithHighestOffset(t *testing.T) {
 			}
 			switch call {
 			case 1:
-				return newTestStream(sctx, false, io.EOF, openedEvent(1), batchEvent(1, 2), batchEvent(3)), nil
+				return new_test_stream(sctx, false, io.EOF, opened_event(1), batch_event(1, 2), batch_event(3)), nil
 			case 2:
 				if from := req.GetFromOffset(); from != 4 {
 					t.Errorf("second Subscribe: from_offset = %d, want 4", from)
 				}
-				return newTestStream(sctx, true, nil, openedEvent(4)), nil
+				return new_test_stream(sctx, true, nil, opened_event(4)), nil
 			default:
 				return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 			}
@@ -368,22 +368,22 @@ func TestAckSentWithHighestOffset(t *testing.T) {
 		},
 	}
 
-	cfg := testConfig("acks")
+	cfg := test_config("acks")
 	cfg.ConsumerID = "consumer-1"
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	if offsets := waitOffsets(t, got, 3); !slices.Equal(offsets, []uint64{1, 2, 3}) {
+	if offsets := wait_offsets(t, got, 3); !slices.Equal(offsets, []uint64{1, 2, 3}) {
 		t.Fatalf("handler offsets = %v, want [1 2 3]", offsets)
 	}
 	var acked []uint64
 	for len(acked) < 2 {
-		acked = append(acked, waitForValue(t, acks, "ack").GetOffset())
+		acked = append(acked, wait_for_value(t, acks, "ack").GetOffset())
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
 	if !slices.Equal(acked, []uint64{2, 3}) {
@@ -399,26 +399,26 @@ func TestNoAcksWithoutConsumerID(t *testing.T) {
 	api := &fakeAPI{handle: func(sctx context.Context, call int, req *v1.SubscribeRequest) (Stream, error) {
 		switch call {
 		case 1:
-			return newTestStream(sctx, false, io.EOF, openedEvent(1), batchEvent(1, 2)), nil
+			return new_test_stream(sctx, false, io.EOF, opened_event(1), batch_event(1, 2)), nil
 		case 2:
 			secondCall <- struct{}{}
-			return newTestStream(sctx, true, nil, openedEvent(3)), nil
+			return new_test_stream(sctx, true, nil, opened_event(3)), nil
 		default:
 			return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 		}
 	}}
 
 	got := make(chan uint64, 64)
-	sub := NewSubscriber(api, testConfig("no-acks"))
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	sub := NewSubscriber(api, test_config("no-acks"))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	waitOffsets(t, got, 2)
-	waitForValue(t, secondCall, "second Subscribe call")
+	wait_offsets(t, got, 2)
+	wait_for_value(t, secondCall, "second Subscribe call")
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
-	if acks := api.ackRequests(); len(acks) != 0 {
+	if acks := api.ack_requests(); len(acks) != 0 {
 		t.Fatalf("Ack calls = %d, want 0 without ConsumerID", len(acks))
 	}
 }
@@ -438,19 +438,19 @@ func TestCursorExpiredAndOpenedAdjustment(t *testing.T) {
 			if from := req.GetFromOffset(); from != 3 {
 				t.Errorf("first Subscribe: from_offset = %d, want 3", from)
 			}
-			return newTestStream(sctx, false, io.EOF,
-				openedEvent(5),
-				cursorExpiredEvent(3, 5, 2),
+			return new_test_stream(sctx, false, io.EOF,
+				opened_event(5),
+				cursor_expired_event(3, 5, 2),
 			), nil
 		case 2:
 			secondFrom <- req.GetFromOffset()
-			return newTestStream(sctx, true, nil, openedEvent(5)), nil
+			return new_test_stream(sctx, true, nil, opened_event(5)), nil
 		default:
 			return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 		}
 	}}
 
-	cfg := testConfig("trimmed")
+	cfg := test_config("trimmed")
 	cfg.FromOffset = 3
 	cfg.OnOpened = func(op *v1.SubscribeOpened) { opened <- op.GetResumeFrom() }
 	cfg.OnCursorExpired = func(ce *v1.CursorExpired) { cursorExpired <- ce }
@@ -460,21 +460,21 @@ func TestCursorExpiredAndOpenedAdjustment(t *testing.T) {
 		return nil
 	}
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, handler)
+	done := run_subscriber(t, ctx, sub, handler)
 
-	if got := waitForValue(t, cursorExpired, "cursor expired callback"); got.GetRequestedFrom() != 3 ||
+	if got := wait_for_value(t, cursorExpired, "cursor expired callback"); got.GetRequestedFrom() != 3 ||
 		got.GetEarliestOffset() != 5 || got.GetSkipped() != 2 {
 		t.Fatalf("CursorExpired = %+v, want requested 3, earliest 5, skipped 2", got)
 	}
-	if resume := waitForValue(t, opened, "opened callback"); resume != 5 {
+	if resume := wait_for_value(t, opened, "opened callback"); resume != 5 {
 		t.Fatalf("opened resume_from = %d, want 5", resume)
 	}
-	if from := waitForValue(t, secondFrom, "second Subscribe"); from != 5 {
+	if from := wait_for_value(t, secondFrom, "second Subscribe"); from != 5 {
 		t.Fatalf("second Subscribe from_offset = %d, want 5 (resume_from from opened)", from)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
 }
@@ -492,30 +492,30 @@ func TestOpenedResumePointBehindRequest(t *testing.T) {
 			if from := req.GetFromOffset(); from != 10 {
 				t.Errorf("first Subscribe: from_offset = %d, want 10", from)
 			}
-			return newTestStream(sctx, false, io.EOF, openedEvent(3), batchEvent(3, 4)), nil
+			return new_test_stream(sctx, false, io.EOF, opened_event(3), batch_event(3, 4)), nil
 		case 2:
 			secondFrom <- req.GetFromOffset()
-			return newTestStream(sctx, true, nil, openedEvent(5)), nil
+			return new_test_stream(sctx, true, nil, opened_event(5)), nil
 		default:
 			return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 		}
 	}}
 
-	cfg := testConfig("reset")
+	cfg := test_config("reset")
 	cfg.FromOffset = 10
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	if offsets := waitOffsets(t, got, 2); !slices.Equal(offsets, []uint64{3, 4}) {
+	if offsets := wait_offsets(t, got, 2); !slices.Equal(offsets, []uint64{3, 4}) {
 		t.Fatalf("handler offsets = %v, want [3 4]", offsets)
 	}
-	if from := waitForValue(t, secondFrom, "second Subscribe"); from != 5 {
+	if from := wait_for_value(t, secondFrom, "second Subscribe"); from != 5 {
 		t.Fatalf("second Subscribe from_offset = %d, want 5", from)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
 }
@@ -533,15 +533,15 @@ func TestNonRetryableErrorsStopRun(t *testing.T) {
 			api := &fakeAPI{handle: func(context.Context, int, *v1.SubscribeRequest) (Stream, error) {
 				return nil, connect.NewError(code, "permanent failure")
 			}}
-			cfg := testConfig("permanent")
+			cfg := test_config("permanent")
 			cfg.ReconnectMaxAttempts = 5
 			cfg.OnReconnect = func(int, error, uint64) {
 				t.Error("unexpected reconnect after a non-retryable error")
 			}
 			sub := NewSubscriber(api, cfg)
-			done := runSubscriber(t, context.Background(), sub, noopHandler)
+			done := run_subscriber(t, context.Background(), sub, noop_handler)
 
-			err := waitResult(t, done)
+			err := wait_result(t, done)
 			if err == nil {
 				t.Fatal("Run returned nil, want an error")
 			}
@@ -557,15 +557,15 @@ func TestNonRetryableErrorsStopRun(t *testing.T) {
 
 func TestNonRetryableStreamErrorStopsRun(t *testing.T) {
 	api := &fakeAPI{handle: func(sctx context.Context, _ int, _ *v1.SubscribeRequest) (Stream, error) {
-		return newTestStream(sctx, false, connect.NewError(connect.CodePermissionDenied, "denied"),
-			openedEvent(1), batchEvent(1)), nil
+		return new_test_stream(sctx, false, connect.NewError(connect.CodePermissionDenied, "denied"),
+			opened_event(1), batch_event(1)), nil
 	}}
-	cfg := testConfig("denied")
+	cfg := test_config("denied")
 	cfg.ReconnectMaxAttempts = 5
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, context.Background(), sub, noopHandler)
+	done := run_subscriber(t, context.Background(), sub, noop_handler)
 
-	err := waitResult(t, done)
+	err := wait_result(t, done)
 	if got := connect.CodeOf(err); got != connect.CodePermissionDenied {
 		t.Fatalf("error code = %v, want permission_denied (err: %v)", got, err)
 	}
@@ -600,15 +600,15 @@ func TestTransientErrorsAreRetried(t *testing.T) {
 					return nil, tc.err
 				}
 				openedAgain <- struct{}{}
-				return newTestStream(sctx, true, nil, openedEvent(1)), nil
+				return new_test_stream(sctx, true, nil, opened_event(1)), nil
 			}}
 
-			sub := NewSubscriber(api, testConfig("transient"))
-			done := runSubscriber(t, ctx, sub, noopHandler)
+			sub := NewSubscriber(api, test_config("transient"))
+			done := run_subscriber(t, ctx, sub, noop_handler)
 
-			waitForValue(t, openedAgain, "Subscribe retry")
+			wait_for_value(t, openedAgain, "Subscribe retry")
 			cancel()
-			if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+			if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 				t.Fatalf("Run error = %v, want context.Canceled", err)
 			}
 			if calls := api.calls(); calls != 2 {
@@ -623,13 +623,13 @@ func TestReconnectMaxAttempts(t *testing.T) {
 	api := &fakeAPI{handle: func(context.Context, int, *v1.SubscribeRequest) (Stream, error) {
 		return nil, connect.NewError(connect.CodeUnavailable, "down")
 	}}
-	cfg := testConfig("cap")
+	cfg := test_config("cap")
 	cfg.ReconnectMaxAttempts = 3
 	cfg.OnReconnect = func(attempt int, _ error, _ uint64) { attempts <- attempt }
 
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, context.Background(), sub, noopHandler)
-	err := waitResult(t, done)
+	done := run_subscriber(t, context.Background(), sub, noop_handler)
+	err := wait_result(t, done)
 
 	if err == nil {
 		t.Fatal("Run returned nil, want an error after exhausting reconnect attempts")
@@ -642,7 +642,7 @@ func TestReconnectMaxAttempts(t *testing.T) {
 	}
 	var gotAttempts []int
 	for len(gotAttempts) < 3 {
-		gotAttempts = append(gotAttempts, waitForValue(t, attempts, "OnReconnect attempt"))
+		gotAttempts = append(gotAttempts, wait_for_value(t, attempts, "OnReconnect attempt"))
 	}
 	if !slices.Equal(gotAttempts, []int{1, 2, 3}) {
 		t.Fatalf("OnReconnect attempts = %v, want [1 2 3]", gotAttempts)
@@ -657,17 +657,17 @@ func TestAttemptCounterResetsAfterOpened(t *testing.T) {
 		case 1:
 			return nil, connect.NewError(connect.CodeUnavailable, "first failure")
 		case 2:
-			return newTestStream(sctx, false, io.EOF, openedEvent(1)), nil
+			return new_test_stream(sctx, false, io.EOF, opened_event(1)), nil
 		default:
 			return nil, connect.NewError(connect.CodeUnavailable, "later failure")
 		}
 	}}
 
-	cfg := testConfig("flapping")
+	cfg := test_config("flapping")
 	cfg.ReconnectMaxAttempts = 2
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, context.Background(), sub, noopHandler)
-	err := waitResult(t, done)
+	done := run_subscriber(t, context.Background(), sub, noop_handler)
+	err := wait_result(t, done)
 
 	if got := connect.CodeOf(err); got != connect.CodeUnavailable {
 		t.Fatalf("error code = %v, want unavailable (err: %v)", got, err)
@@ -688,10 +688,10 @@ func TestContextCancellation(t *testing.T) {
 			t.Error("Subscribe called even though context was already canceled")
 			return nil, io.EOF
 		}}
-		sub := NewSubscriber(api, testConfig("cancel"))
-		done := runSubscriber(t, ctx, sub, noopHandler)
+		sub := NewSubscriber(api, test_config("cancel"))
+		done := run_subscriber(t, ctx, sub, noop_handler)
 
-		if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+		if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Run error = %v, want context.Canceled", err)
 		}
 		if calls := api.calls(); calls != 0 {
@@ -705,17 +705,17 @@ func TestContextCancellation(t *testing.T) {
 
 		opened := make(chan struct{}, 1)
 		api := &fakeAPI{handle: func(sctx context.Context, _ int, _ *v1.SubscribeRequest) (Stream, error) {
-			return newTestStream(sctx, true, nil, openedEvent(1)), nil
+			return new_test_stream(sctx, true, nil, opened_event(1)), nil
 		}}
-		cfg := testConfig("cancel")
+		cfg := test_config("cancel")
 		cfg.OnOpened = func(*v1.SubscribeOpened) { opened <- struct{}{} }
 
 		sub := NewSubscriber(api, cfg)
-		done := runSubscriber(t, ctx, sub, noopHandler)
+		done := run_subscriber(t, ctx, sub, noop_handler)
 
-		waitForValue(t, opened, "opened event")
+		wait_for_value(t, opened, "opened event")
 		cancel()
-		if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+		if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Run error = %v, want context.Canceled", err)
 		}
 	})
@@ -731,10 +731,10 @@ func TestSimulateDropAfterReconnectsWithoutGaps(t *testing.T) {
 		handle: func(sctx context.Context, call int, req *v1.SubscribeRequest) (Stream, error) {
 			switch call {
 			case 1:
-				return newTestStream(sctx, true, nil, openedEvent(1), batchEvent(1, 2)), nil
+				return new_test_stream(sctx, true, nil, opened_event(1), batch_event(1, 2)), nil
 			case 2:
 				secondFrom <- req.GetFromOffset()
-				return newTestStream(sctx, true, nil, openedEvent(3), batchEvent(3, 4), batchEvent(5, 6)), nil
+				return new_test_stream(sctx, true, nil, opened_event(3), batch_event(3, 4), batch_event(5, 6)), nil
 			default:
 				return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 			}
@@ -745,23 +745,23 @@ func TestSimulateDropAfterReconnectsWithoutGaps(t *testing.T) {
 		},
 	}
 
-	cfg := testConfig("demo")
+	cfg := test_config("demo")
 	cfg.ConsumerID = "demo-consumer"
 	cfg.SimulateDropAfter = 2
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	offsets := waitOffsets(t, got, 6)
+	offsets := wait_offsets(t, got, 6)
 	if !slices.Equal(offsets, []uint64{1, 2, 3, 4, 5, 6}) {
 		t.Fatalf("handler offsets = %v, want [1 2 3 4 5 6]", offsets)
 	}
-	if from := waitForValue(t, secondFrom, "second Subscribe"); from != 3 {
+	if from := wait_for_value(t, secondFrom, "second Subscribe"); from != 3 {
 		t.Fatalf("second Subscribe from_offset = %d, want 3", from)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
 	if calls := api.calls(); calls != 2 {
@@ -769,7 +769,7 @@ func TestSimulateDropAfterReconnectsWithoutGaps(t *testing.T) {
 	}
 	var acked []uint64
 	for len(acked) < 2 {
-		acked = append(acked, waitForValue(t, acks, "ack"))
+		acked = append(acked, wait_for_value(t, acks, "ack"))
 	}
 	if !slices.Equal(acked, []uint64{2, 4}) {
 		t.Fatalf("acked offsets = %v, want [2 4]", acked)
@@ -779,17 +779,17 @@ func TestSimulateDropAfterReconnectsWithoutGaps(t *testing.T) {
 func TestHandlerErrorStopsRun(t *testing.T) {
 	handlerErr := errors.New("application failed")
 	api := &fakeAPI{handle: func(sctx context.Context, _ int, _ *v1.SubscribeRequest) (Stream, error) {
-		return newTestStream(sctx, false, io.EOF, openedEvent(1), batchEvent(1)), nil
+		return new_test_stream(sctx, false, io.EOF, opened_event(1), batch_event(1)), nil
 	}}
-	cfg := testConfig("handler-error")
+	cfg := test_config("handler-error")
 	cfg.OnReconnect = func(int, error, uint64) {
 		t.Error("unexpected reconnect after a handler error")
 	}
 	handler := func(context.Context, []*v1.Token) error { return handlerErr }
 
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, context.Background(), sub, handler)
-	err := waitResult(t, done)
+	done := run_subscriber(t, context.Background(), sub, handler)
+	err := wait_result(t, done)
 
 	if !errors.Is(err, handlerErr) {
 		t.Fatalf("Run error = %v, want the handler error", err)
@@ -807,35 +807,35 @@ func TestDuplicateOffsetsNotDeliveredTwice(t *testing.T) {
 	api := &fakeAPI{handle: func(sctx context.Context, call int, req *v1.SubscribeRequest) (Stream, error) {
 		switch call {
 		case 1:
-			return newTestStream(sctx, false, io.EOF,
-				openedEvent(1),
-				batchEvent(1, 2),
-				batchEvent(2, 3),
+			return new_test_stream(sctx, false, io.EOF,
+				opened_event(1),
+				batch_event(1, 2),
+				batch_event(2, 3),
 			), nil
 		case 2:
 			secondCall <- struct{}{}
 			if from := req.GetFromOffset(); from != 4 {
 				t.Errorf("second Subscribe: from_offset = %d, want 4", from)
 			}
-			return newTestStream(sctx, true, nil, openedEvent(4)), nil
+			return new_test_stream(sctx, true, nil, opened_event(4)), nil
 		default:
 			return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 		}
 	}}
 
 	got := make(chan uint64, 64)
-	sub := NewSubscriber(api, testConfig("dupes"))
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	sub := NewSubscriber(api, test_config("dupes"))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	if offsets := waitOffsets(t, got, 3); !slices.Equal(offsets, []uint64{1, 2, 3}) {
+	if offsets := wait_offsets(t, got, 3); !slices.Equal(offsets, []uint64{1, 2, 3}) {
 		t.Fatalf("handler offsets = %v, want [1 2 3] (offset 2 was replayed)", offsets)
 	}
-	waitForValue(t, secondCall, "second Subscribe")
+	wait_for_value(t, secondCall, "second Subscribe")
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
-	if extra := drainOffsets(got); len(extra) != 0 {
+	if extra := drain_offsets(got); len(extra) != 0 {
 		t.Fatalf("handler saw duplicate tokens: %v", extra)
 	}
 }
@@ -846,24 +846,24 @@ func TestHeartbeatCallback(t *testing.T) {
 
 	heartbeats := make(chan *v1.Heartbeat, 1)
 	api := &fakeAPI{handle: func(sctx context.Context, _ int, _ *v1.SubscribeRequest) (Stream, error) {
-		return newTestStream(sctx, true, nil, openedEvent(1), heartbeatEvent(7), batchEvent(1)), nil
+		return new_test_stream(sctx, true, nil, opened_event(1), heartbeat_event(7), batch_event(1)), nil
 	}}
-	cfg := testConfig("heartbeats")
+	cfg := test_config("heartbeats")
 	cfg.OnHeartbeat = func(hb *v1.Heartbeat) { heartbeats <- hb }
 
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	if hb := waitForValue(t, heartbeats, "heartbeat callback"); hb.GetLatestOffset() != 7 {
+	if hb := wait_for_value(t, heartbeats, "heartbeat callback"); hb.GetLatestOffset() != 7 {
 		t.Fatalf("heartbeat latest_offset = %d, want 7", hb.GetLatestOffset())
 	}
-	if offsets := waitOffsets(t, got, 1); !slices.Equal(offsets, []uint64{1}) {
+	if offsets := wait_offsets(t, got, 1); !slices.Equal(offsets, []uint64{1}) {
 		t.Fatalf("handler offsets = %v, want [1]", offsets)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
 }
@@ -879,10 +879,10 @@ func TestAckFailureIsNonFatal(t *testing.T) {
 		handle: func(sctx context.Context, call int, _ *v1.SubscribeRequest) (Stream, error) {
 			switch call {
 			case 1:
-				return newTestStream(sctx, false, io.EOF,
-					openedEvent(1), batchEvent(1, 2), batchEvent(3, 4)), nil
+				return new_test_stream(sctx, false, io.EOF,
+					opened_event(1), batch_event(1, 2), batch_event(3, 4)), nil
 			case 2:
-				return newTestStream(sctx, true, nil, openedEvent(5)), nil
+				return new_test_stream(sctx, true, nil, opened_event(5)), nil
 			default:
 				return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 			}
@@ -896,22 +896,22 @@ func TestAckFailureIsNonFatal(t *testing.T) {
 		},
 	}
 
-	cfg := testConfig("ack-failure")
+	cfg := test_config("ack-failure")
 	cfg.ConsumerID = "consumer-1"
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	waitOffsets(t, got, 4)
-	if offset := waitForValue(t, acks, "retried ack"); offset != 4 {
+	wait_offsets(t, got, 4)
+	if offset := wait_for_value(t, acks, "retried ack"); offset != 4 {
 		t.Fatalf("retried ack offset = %d, want 4", offset)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
-	if reqs := api.ackRequests(); len(reqs) != 2 {
+	if reqs := api.ack_requests(); len(reqs) != 2 {
 		t.Fatalf("Ack calls = %d, want 2 (first failed, second retried)", len(reqs))
 	}
 }
@@ -929,39 +929,39 @@ func TestConfigValidation(t *testing.T) {
 		cfg     func() Config
 		handler Handler
 	}{
-		{"nil API", nil, func() Config { return testConfig("c") }, noopHandler},
-		{"empty channel", newAPI(), func() Config { return testConfig("") }, noopHandler},
-		{"nil handler", newAPI(), func() Config { return testConfig("c") }, nil},
+		{"nil API", nil, func() Config { return test_config("c") }, noop_handler},
+		{"empty channel", newAPI(), func() Config { return test_config("") }, noop_handler},
+		{"nil handler", newAPI(), func() Config { return test_config("c") }, nil},
 		{"negative min backoff", newAPI(), func() Config {
-			cfg := testConfig("c")
+			cfg := test_config("c")
 			cfg.ReconnectMinBackoff = -time.Millisecond
 			return cfg
-		}, noopHandler},
+		}, noop_handler},
 		{"negative max backoff", newAPI(), func() Config {
-			cfg := testConfig("c")
+			cfg := test_config("c")
 			cfg.ReconnectMaxBackoff = -time.Millisecond
 			return cfg
-		}, noopHandler},
+		}, noop_handler},
 		{"min exceeds max", newAPI(), func() Config {
 			return Config{Channel: "c", ReconnectMinBackoff: time.Second, ReconnectMaxBackoff: time.Millisecond}
-		}, noopHandler},
+		}, noop_handler},
 		{"negative max attempts", newAPI(), func() Config {
-			cfg := testConfig("c")
+			cfg := test_config("c")
 			cfg.ReconnectMaxAttempts = -1
 			return cfg
-		}, noopHandler},
+		}, noop_handler},
 		{"negative simulate drop", newAPI(), func() Config {
-			cfg := testConfig("c")
+			cfg := test_config("c")
 			cfg.SimulateDropAfter = -1
 			return cfg
-		}, noopHandler},
+		}, noop_handler},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			sub := NewSubscriber(tc.api, tc.cfg())
-			done := runSubscriber(t, context.Background(), sub, tc.handler)
-			err := waitResult(t, done)
+			done := run_subscriber(t, context.Background(), sub, tc.handler)
+			err := wait_result(t, done)
 			if !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("Run error = %v, want ErrInvalidConfig", err)
 			}
@@ -979,34 +979,34 @@ func TestSimulateDropSplitsBatchAtThreshold(t *testing.T) {
 	api := &fakeAPI{handle: func(sctx context.Context, call int, req *v1.SubscribeRequest) (Stream, error) {
 		switch call {
 		case 1:
-			return newTestStream(sctx, true, nil, openedEvent(1), batchEvent(1, 2, 3, 4)), nil
+			return new_test_stream(sctx, true, nil, opened_event(1), batch_event(1, 2, 3, 4)), nil
 		case 2:
 			secondFrom <- req.GetFromOffset()
-			return newTestStream(sctx, true, nil, openedEvent(3), batchEvent(3, 4, 5, 6)), nil
+			return new_test_stream(sctx, true, nil, opened_event(3), batch_event(3, 4, 5, 6)), nil
 		default:
 			return nil, fmt.Errorf("unexpected Subscribe call %d", call)
 		}
 	}}
 
-	cfg := testConfig("split")
+	cfg := test_config("split")
 	cfg.SimulateDropAfter = 2
 	got := make(chan uint64, 64)
 	sub := NewSubscriber(api, cfg)
-	done := runSubscriber(t, ctx, sub, collectingHandler(got))
+	done := run_subscriber(t, ctx, sub, collecting_handler(got))
 
-	offsets := waitOffsets(t, got, 6)
+	offsets := wait_offsets(t, got, 6)
 	if !slices.Equal(offsets, []uint64{1, 2, 3, 4, 5, 6}) {
 		t.Fatalf("handler offsets = %v, want [1 2 3 4 5 6]", offsets)
 	}
-	if from := waitForValue(t, secondFrom, "second Subscribe"); from != 3 {
+	if from := wait_for_value(t, secondFrom, "second Subscribe"); from != 3 {
 		t.Fatalf("second Subscribe from_offset = %d, want 3", from)
 	}
 
 	cancel()
-	if err := waitResult(t, done); !errors.Is(err, context.Canceled) {
+	if err := wait_result(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
 	}
-	if extra := drainOffsets(got); len(extra) != 0 {
+	if extra := drain_offsets(got); len(extra) != 0 {
 		t.Fatalf("handler saw duplicate tokens: %v", extra)
 	}
 }

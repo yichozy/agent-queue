@@ -171,7 +171,7 @@ func (s *Subscriber) Run(ctx context.Context, handler Handler) error {
 			return err
 		}
 
-		err := s.runOnce(ctx, handler)
+		err := s.run_once(ctx, handler)
 		if err == nil {
 			// Defensive: runOnce only returns on error.
 			continue
@@ -189,7 +189,7 @@ func (s *Subscriber) Run(ctx context.Context, handler Handler) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		if !isRetryable(err) {
+		if !is_retryable(err) {
 			return err
 		}
 
@@ -198,7 +198,7 @@ func (s *Subscriber) Run(ctx context.Context, handler Handler) error {
 			return fmt.Errorf("client: giving up after %d reconnect attempts: %w", maxAttempts, err)
 		}
 
-		nextOffset, _ := s.resumeOffset()
+		nextOffset, _ := s.resume_offset()
 		if s.cfg.OnReconnect != nil {
 			s.cfg.OnReconnect(s.attempt, err, nextOffset)
 		}
@@ -210,7 +210,7 @@ func (s *Subscriber) Run(ctx context.Context, handler Handler) error {
 			"backoff", delay,
 			"err", err,
 		)
-		if !sleepCtx(ctx, delay) {
+		if !sleep_ctx(ctx, delay) {
 			return ctx.Err()
 		}
 	}
@@ -218,8 +218,8 @@ func (s *Subscriber) Run(ctx context.Context, handler Handler) error {
 
 // runOnce runs a single Subscribe attempt. It returns nil only in the defensive
 // "should not happen" case; every other return is an error.
-func (s *Subscriber) runOnce(ctx context.Context, handler Handler) error {
-	req := s.subscribeRequest()
+func (s *Subscriber) run_once(ctx context.Context, handler Handler) error {
+	req := s.subscribe_request()
 	stream, err := s.api.Subscribe(ctx, req)
 	if err != nil {
 		return fmt.Errorf("client: subscribe: %w", err)
@@ -243,9 +243,9 @@ func (s *Subscriber) runOnce(ctx context.Context, handler Handler) error {
 		}
 		switch ev := resp.GetEvent().(type) {
 		case *v1.SubscribeResponse_Opened:
-			s.handleOpened(ev.Opened)
+			s.handle_opened(ev.Opened)
 		case *v1.SubscribeResponse_Batch:
-			if err := s.handleBatch(ctx, ev.Batch, handler); err != nil {
+			if err := s.handle_batch(ctx, ev.Batch, handler); err != nil {
 				return err
 			}
 		case *v1.SubscribeResponse_Heartbeat:
@@ -271,13 +271,13 @@ func (s *Subscriber) runOnce(ctx context.Context, handler Handler) error {
 
 // subscribeRequest builds the SubscribeRequest for the next attempt and records
 // the requested resume point for SubscribeOpened reconciliation.
-func (s *Subscriber) subscribeRequest() *v1.SubscribeRequest {
+func (s *Subscriber) subscribe_request() *v1.SubscribeRequest {
 	req := &v1.SubscribeRequest{
 		Channel:    s.cfg.Channel,
 		ConsumerId: s.cfg.ConsumerID,
 		MaxBatch:   s.cfg.MaxBatch,
 	}
-	from, ok := s.resumeOffset()
+	from, ok := s.resume_offset()
 	if ok {
 		req.FromOffset = &from
 	}
@@ -287,7 +287,7 @@ func (s *Subscriber) subscribeRequest() *v1.SubscribeRequest {
 
 // resumeOffset returns the inclusive offset to request next. ok is false when
 // no explicit resume point should be sent and the server should decide.
-func (s *Subscriber) resumeOffset() (offset uint64, ok bool) {
+func (s *Subscriber) resume_offset() (offset uint64, ok bool) {
 	if s.lastReceived > 0 {
 		return s.lastReceived + 1, true
 	}
@@ -299,7 +299,7 @@ func (s *Subscriber) resumeOffset() (offset uint64, ok bool) {
 
 // handleOpened reconciles the local cursor with the server's resume point and
 // notifies the caller. A successful open also ends any reconnect streak.
-func (s *Subscriber) handleOpened(op *v1.SubscribeOpened) {
+func (s *Subscriber) handle_opened(op *v1.SubscribeOpened) {
 	s.attempt = 0
 	if op == nil {
 		return
@@ -335,7 +335,7 @@ func (s *Subscriber) handleOpened(op *v1.SubscribeOpened) {
 
 // handleBatch filters already-delivered tokens, hands new ones to the Handler,
 // acks the batch, and triggers the optional simulated drop.
-func (s *Subscriber) handleBatch(ctx context.Context, batch *v1.TokenBatch, handler Handler) error {
+func (s *Subscriber) handle_batch(ctx context.Context, batch *v1.TokenBatch, handler Handler) error {
 	tokens := batch.GetTokens()
 	if len(tokens) == 0 {
 		return nil
@@ -391,8 +391,8 @@ func (s *Subscriber) handleBatch(ctx context.Context, batch *v1.TokenBatch, hand
 	s.lastReceived = deliver[len(deliver)-1].GetOffset()
 	s.delivered += len(deliver)
 
-	if s.ackEnabled() {
-		s.sendAck(ctx, s.lastReceived)
+	if s.ack_enabled() {
+		s.send_ack(ctx, s.lastReceived)
 	}
 
 	if !s.simulatedDrop && s.cfg.SimulateDropAfter > 0 && s.delivered >= s.cfg.SimulateDropAfter {
@@ -407,14 +407,14 @@ func (s *Subscriber) handleBatch(ctx context.Context, batch *v1.TokenBatch, hand
 	return nil
 }
 
-func (s *Subscriber) ackEnabled() bool {
+func (s *Subscriber) ack_enabled() bool {
 	return s.cfg.ConsumerID != "" && !s.cfg.AckDisabled
 }
 
 // sendAck records offset for the configured consumer. Failures are logged and
 // ignored: acknowledgements are monotonic, so a later batch retries a higher
 // offset, and at-least-once delivery is preserved by the resume cursor anyway.
-func (s *Subscriber) sendAck(ctx context.Context, offset uint64) {
+func (s *Subscriber) send_ack(ctx context.Context, offset uint64) {
 	if offset <= s.lastAcked {
 		return
 	}
@@ -500,10 +500,10 @@ func (s *Subscriber) backoff(attempt int) time.Duration {
 	return delay/2 + time.Duration(rand.Int64N(int64(span)+1))
 }
 
-// isRetryable reports whether a stream failure is worth reconnecting for.
+// is_retryable reports whether a stream failure is worth reconnecting for.
 // Permanent API errors are returned to the caller immediately; everything else
 // (including plain network errors, which carry no Connect code) is transient.
-func isRetryable(err error) bool {
+func is_retryable(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -527,8 +527,8 @@ func isRetryable(err error) bool {
 	}
 }
 
-// sleepCtx sleeps for d, returning false if ctx is done first.
-func sleepCtx(ctx context.Context, d time.Duration) bool {
+// sleep_ctx sleeps for d, returning false if ctx is done first.
+func sleep_ctx(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
 		return ctx.Err() == nil
 	}

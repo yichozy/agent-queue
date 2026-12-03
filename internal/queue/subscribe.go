@@ -42,17 +42,17 @@ func (s *Service) Subscribe(
 	if haveExplicitFrom && explicitFrom == 0 {
 		return connect.Errorf(connect.CodeInvalidArgument, "from_offset must be at least 1 when set")
 	}
-	maxBatch := s.effectiveMaxBatch(req.GetMaxBatch())
+	maxBatch := s.effective_max_batch(req.GetMaxBatch())
 	heartbeatInterval := s.cfg.HeartbeatInterval
 
 	// Subscribing must work before the first publish, so auto-create the
 	// channel with the server's default retention policy.
 	if _, err := s.store.EnsureChannel(ctx, channel, s.cfg.DefaultChannelConfig); err != nil {
-		return s.mapStoreError("EnsureChannel", err)
+		return s.map_store_error("EnsureChannel", err)
 	}
 	info, err := s.store.Info(ctx, channel)
 	if err != nil {
-		return s.mapStoreError("Info", err)
+		return s.map_store_error("Info", err)
 	}
 
 	var ackedOffset uint64
@@ -60,7 +60,7 @@ func (s *Service) Subscribe(
 	if consumerID != "" {
 		ackedOffset, ackKnown, err = s.store.AckedOffset(ctx, channel, consumerID)
 		if err != nil {
-			return s.mapStoreError("AckedOffset", err)
+			return s.map_store_error("AckedOffset", err)
 		}
 	}
 
@@ -68,7 +68,7 @@ func (s *Service) Subscribe(
 	// acknowledgement, then the oldest retained token (or the next offset for
 	// an empty channel). The store only reports acked == 0 when unknown, but
 	// ackKnown is authoritative.
-	requested := startOffset(info, explicitFrom, haveExplicitFrom, ackedOffset, ackKnown)
+	requested := start_offset(info, explicitFrom, haveExplicitFrom, ackedOffset, ackKnown)
 	originalRequested := requested
 
 	// Two distinct situations force the stream to start somewhere other than
@@ -97,11 +97,11 @@ func (s *Service) Subscribe(
 		requested = info.EarliestOffset
 	case info.Count == 0 && info.LatestOffset > 0 && requested <= info.LatestOffset:
 		truncated = true
-		requested = incrementOffset(info.LatestOffset)
+		requested = increment_offset(info.LatestOffset)
 	}
 	// A request ahead of the channel (for example a stale client cursor) is
 	// clamped to the next offset to be assigned; nothing needs to be replayed.
-	requested = clampToNext(requested, info.LatestOffset)
+	requested = clamp_to_next(requested, info.LatestOffset)
 
 	if err := stream.SendHeaders(); err != nil {
 		return fmt.Errorf("queue: send subscribe headers: %w", err)
@@ -115,9 +115,9 @@ func (s *Service) Subscribe(
 		AckedOffset:         ackedOffset,
 		Truncated:           truncated,
 		MaxBatch:            maxBatch,
-		HeartbeatIntervalMs: heartbeatIntervalMillis(heartbeatInterval),
+		HeartbeatIntervalMs: heartbeat_interval_millis(heartbeatInterval),
 	}
-	if err := sendEvent(stream, &v1.SubscribeResponse{
+	if err := send_event(stream, &v1.SubscribeResponse{
 		Event: &v1.SubscribeResponse_Opened{Opened: opened},
 	}, "opened"); err != nil {
 		return err
@@ -127,7 +127,7 @@ func (s *Service) Subscribe(
 		if requested > originalRequested {
 			skipped = requested - originalRequested
 		}
-		if err := sendEvent(stream, &v1.SubscribeResponse{
+		if err := send_event(stream, &v1.SubscribeResponse{
 			Event: &v1.SubscribeResponse_CursorExpired{CursorExpired: &v1.CursorExpired{
 				RequestedFrom:  originalRequested,
 				EarliestOffset: cursorEarliestOffset,
@@ -141,42 +141,42 @@ func (s *Service) Subscribe(
 	return s.stream(ctx, channel, requested, maxBatch, heartbeatInterval, stream)
 }
 
-// startOffset computes the first offset the stream should try to deliver.
+// start_offset computes the first offset the stream should try to deliver.
 // explicit wins when present; otherwise the consumer acknowledgement decides
 // when known; otherwise the oldest retained token, or the next offset for an
 // empty channel.
-func startOffset(info store.ChannelInfo, explicit uint64, haveExplicit bool, acked uint64, ackKnown bool) uint64 {
+func start_offset(info store.ChannelInfo, explicit uint64, haveExplicit bool, acked uint64, ackKnown bool) uint64 {
 	if haveExplicit {
 		return explicit
 	}
 	if ackKnown {
-		return incrementOffset(acked)
+		return increment_offset(acked)
 	}
 	if info.EarliestOffset > 0 {
 		return info.EarliestOffset
 	}
-	return incrementOffset(info.LatestOffset)
+	return increment_offset(info.LatestOffset)
 }
 
-// clampToNext clamps a resume point that is ahead of the channel to latest+1.
-func clampToNext(requested, latest uint64) uint64 {
-	if next := incrementOffset(latest); requested > next {
+// clamp_to_next clamps a resume point that is ahead of the channel to latest+1.
+func clamp_to_next(requested, latest uint64) uint64 {
+	if next := increment_offset(latest); requested > next {
 		return next
 	}
 	return requested
 }
 
-// incrementOffset returns offset+1 without wrapping at the maximum uint64.
-func incrementOffset(offset uint64) uint64 {
+// increment_offset returns offset+1 without wrapping at the maximum uint64.
+func increment_offset(offset uint64) uint64 {
 	if offset == math.MaxUint64 {
 		return offset
 	}
 	return offset + 1
 }
 
-// heartbeatIntervalMillis reports the heartbeat interval in milliseconds,
+// heartbeat_interval_millis reports the heartbeat interval in milliseconds,
 // rounding sub-millisecond intervals up so clients never see a zero interval.
-func heartbeatIntervalMillis(interval time.Duration) int64 {
+func heartbeat_interval_millis(interval time.Duration) int64 {
 	millis := interval.Milliseconds()
 	if millis < 1 {
 		return 1
@@ -204,7 +204,7 @@ func (s *Service) stream(
 	for {
 		tokens, err := s.store.Read(ctx, channel, next, readMax)
 		if err != nil {
-			return s.streamError(ctx, "Read", err)
+			return s.stream_error(ctx, "Read", err)
 		}
 		if len(tokens) == 0 {
 			// Register the watch before the final read so an append racing
@@ -212,11 +212,11 @@ func (s *Service) stream(
 			// watch channel; this closes the lost-wakeup window.
 			watch, err := s.store.Watch(channel)
 			if err != nil {
-				return s.streamError(ctx, "Watch", err)
+				return s.stream_error(ctx, "Watch", err)
 			}
 			tokens, err = s.store.Read(ctx, channel, next, readMax)
 			if err != nil {
-				return s.streamError(ctx, "Read", err)
+				return s.stream_error(ctx, "Read", err)
 			}
 			if len(tokens) == 0 {
 				select {
@@ -226,7 +226,7 @@ func (s *Service) stream(
 					// New data may be available; loop and read it.
 					continue
 				case <-heartbeat.C:
-					if err := s.sendHeartbeat(ctx, channel, stream); err != nil {
+					if err := s.send_heartbeat(ctx, channel, stream); err != nil {
 						return err
 					}
 					heartbeat.Reset(heartbeatInterval)
@@ -235,11 +235,11 @@ func (s *Service) stream(
 			}
 		}
 
-		batch, lastOffset, ok := nextBatch(channel, next, tokens, s.logger)
+		batch, lastOffset, ok := next_batch(channel, next, tokens, s.logger)
 		if !ok {
-			return s.internalError("Read", fmt.Errorf("store returned no deliverable tokens for offsets >= %d", next))
+			return s.internal_error("Read", fmt.Errorf("store returned no deliverable tokens for offsets >= %d", next))
 		}
-		if err := sendEvent(stream, &v1.SubscribeResponse{
+		if err := send_event(stream, &v1.SubscribeResponse{
 			Event: &v1.SubscribeResponse_Batch{Batch: batch},
 		}, "token batch"); err != nil {
 			return err
@@ -251,12 +251,12 @@ func (s *Service) stream(
 	}
 }
 
-// nextBatch converts a store read into the next TokenBatch frame and returns
+// next_batch converts a store read into the next TokenBatch frame and returns
 // the offset that must be delivered after it. It enforces the stream invariant
 // that offsets are strictly increasing and gap-free across frames; a conforming
 // store never triggers the filtering below, but it keeps a misbehaving store
 // from producing duplicates on the wire.
-func nextBatch(channel string, expected uint64, tokens []store.Token, logger *slog.Logger) (*v1.TokenBatch, uint64, bool) {
+func next_batch(channel string, expected uint64, tokens []store.Token, logger *slog.Logger) (*v1.TokenBatch, uint64, bool) {
 	batch := &v1.TokenBatch{Tokens: make([]*v1.Token, 0, len(tokens))}
 	next := expected
 	for i := range tokens {
@@ -269,14 +269,14 @@ func nextBatch(channel string, expected uint64, tokens []store.Token, logger *sl
 				"channel", channel, "expected_offset", next, "actual_offset", token.Offset)
 			next = token.Offset
 		}
-		batch.Tokens = append(batch.Tokens, tokenToProto(token))
-		next = incrementOffset(token.Offset)
+		batch.Tokens = append(batch.Tokens, token_to_proto(token))
+		next = increment_offset(token.Offset)
 	}
 	return batch, next, len(batch.Tokens) > 0
 }
 
-// tokenToProto converts a stored token into its protobuf form.
-func tokenToProto(token *store.Token) *v1.Token {
+// token_to_proto converts a stored token into its protobuf form.
+func token_to_proto(token *store.Token) *v1.Token {
 	return &v1.Token{
 		Offset:         token.Offset,
 		Payload:        token.Payload,
@@ -288,16 +288,16 @@ func tokenToProto(token *store.Token) *v1.Token {
 
 // sendHeartbeat sends one idle Heartbeat carrying the channel's current latest
 // offset.
-func (s *Service) sendHeartbeat(
+func (s *Service) send_heartbeat(
 	ctx context.Context,
 	channel string,
 	stream v1connect.QueueServiceSubscribeServerStream,
 ) error {
 	info, err := s.store.Info(ctx, channel)
 	if err != nil {
-		return s.streamError(ctx, "Info", err)
+		return s.stream_error(ctx, "Info", err)
 	}
-	return sendEvent(stream, &v1.SubscribeResponse{
+	return send_event(stream, &v1.SubscribeResponse{
 		Event: &v1.SubscribeResponse_Heartbeat{Heartbeat: &v1.Heartbeat{
 			LatestOffset:     info.LatestOffset,
 			ServerTimeUnixMs: time.Now().UnixMilli(),
@@ -305,10 +305,10 @@ func (s *Service) sendHeartbeat(
 	}, "heartbeat")
 }
 
-// sendEvent sends one subscribe response, wrapping transport failures with the
+// send_event sends one subscribe response, wrapping transport failures with the
 // event kind for local diagnosis. The wrapped error still resolves to its
 // Connect code (including context cancellation) for the wire.
-func sendEvent(
+func send_event(
 	stream v1connect.QueueServiceSubscribeServerStream,
 	event *v1.SubscribeResponse,
 	kind string,
@@ -321,9 +321,9 @@ func sendEvent(
 
 // streamError maps a store failure during streaming, preferring the context
 // error when the stream is being torn down.
-func (s *Service) streamError(ctx context.Context, op string, err error) error {
+func (s *Service) stream_error(ctx context.Context, op string, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	return s.mapStoreError(op, err)
+	return s.map_store_error(op, err)
 }
